@@ -492,7 +492,7 @@ struct PinView {
     selecting: bool,
     drag: Option<PinDrag>,
     hover_text: bool,
-    hover_qr: bool,
+    hover_code: bool,
     hover: bool,
     content_generation: u64,
     flash_alpha: f32,
@@ -537,7 +537,7 @@ impl PinView {
             selecting: false,
             drag: None,
             hover_text: false,
-            hover_qr: false,
+            hover_code: false,
             hover: false,
             content_generation: 1,
             flash_alpha: 0.0,
@@ -610,15 +610,15 @@ impl PinView {
         })
     }
 
-    fn qr(&self) -> Option<&platform_ocr::OcrQrCode> {
+    fn code(&self) -> Option<&platform_ocr::OcrCode> {
         if !settings_state::get().pin_qr {
             return None;
         }
-        self.ocr.as_ref().and_then(|output| output.qr_codes.first())
+        self.ocr.as_ref().and_then(|output| output.codes.first())
     }
 
-    fn qr_code(&self) -> Option<&str> {
-        self.qr().map(|qr| qr.content.as_str())
+    fn code_text(&self) -> Option<&str> {
+        self.code().map(|code| code.content.as_str())
     }
 
     fn image_layout(&self, zoom: f32, viewport: Size<Pixels>) -> (f32, f32, f32) {
@@ -639,8 +639,8 @@ impl PinView {
         )
     }
 
-    fn qr_display_rect(&self, viewport: Size<Pixels>) -> Option<(f32, f32, f32, f32)> {
-        let rect = self.qr()?.rect;
+    fn code_display_rect(&self, viewport: Size<Pixels>) -> Option<(f32, f32, f32, f32)> {
+        let rect = self.code()?.rect;
         let zoom = self.values.borrow().zoom;
         let (fit, offset_x, offset_y) = self.image_layout(zoom, viewport);
         let scale = zoom * fit;
@@ -652,8 +652,8 @@ impl PinView {
         ))
     }
 
-    fn qr_hit(&self, position: Point<Pixels>, viewport: Size<Pixels>) -> bool {
-        let Some((left, top, width, height)) = self.qr_display_rect(viewport) else {
+    fn code_hit(&self, position: Point<Pixels>, viewport: Size<Pixels>) -> bool {
+        let Some((left, top, width, height)) = self.code_display_rect(viewport) else {
             return false;
         };
         let x = f32::from(position.x);
@@ -1183,8 +1183,8 @@ impl PinView {
         self.show_notice(t(language, "pin.copied").to_owned(), cx);
     }
 
-    fn copy_qr(&mut self, cx: &mut Context<Self>) {
-        let Some(code) = self.qr_code().map(str::to_owned) else {
+    fn copy_code(&mut self, cx: &mut Context<Self>) {
+        let Some(code) = self.code_text().map(str::to_owned) else {
             return;
         };
         cx.write_to_clipboard(ClipboardItem::new_string(code));

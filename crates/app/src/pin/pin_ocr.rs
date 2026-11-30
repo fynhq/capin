@@ -56,8 +56,8 @@ impl PinView {
                                 this.update_in(cx, |this, window, cx| {
                                     if this.content_generation == generation {
                                         this.ocr = Some(output);
-                                        this.hover_qr = this.hover
-                                            && this.qr_hit(
+                                        this.hover_code = this.hover
+                                            && this.code_hit(
                                                 window.mouse_position(),
                                                 window.viewport_size(),
                                             );

@@ -144,10 +144,10 @@ fn recognize(source: Source, options: OcrOptions) -> OcrOutput {
     let output = platform_ocr::recognize_shared(frame, options);
     log_debug!(
         "ocr",
-        "recognize source={source_label} duration_ms={} lines={} qr={} failed={}",
+        "recognize source={source_label} duration_ms={} lines={} codes={} failed={}",
         started.elapsed().as_millis(),
         output.lines.len(),
-        output.qr_codes.len(),
+        output.codes.len(),
         output.error.is_some()
     );
     output

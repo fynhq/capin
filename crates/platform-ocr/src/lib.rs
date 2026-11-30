@@ -21,12 +21,12 @@ pub struct OcrOutput {
     pub text: String,
     pub lines: Vec<OcrLine>,
     pub table: Option<OcrTable>,
-    pub qr_codes: Vec<OcrQrCode>,
+    pub codes: Vec<OcrCode>,
     pub error: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OcrQrCode {
+pub struct OcrCode {
     pub content: String,
     pub rect: PhysicalRect,
 }
@@ -111,14 +111,14 @@ pub fn recognize_with(frame: RgbaFrame, options: OcrOptions) -> OcrOutput {
 }
 
 pub fn recognize_shared(frame: Arc<RgbaFrame>, options: OcrOptions) -> OcrOutput {
-    let qr_codes = if options.qr {
-        decode_qr(&frame)
+    let codes = if options.qr {
+        decode_codes(&frame)
     } else {
         Vec::new()
     };
     if !options.text {
         return OcrOutput {
-            qr_codes,
+            codes,
             ..Default::default()
         };
     }
@@ -134,7 +134,7 @@ pub fn recognize_shared(frame: Arc<RgbaFrame>, options: OcrOptions) -> OcrOutput
                 text,
                 lines,
                 table,
-                qr_codes,
+                codes,
                 error: None,
             }
         }
@@ -142,7 +142,7 @@ pub fn recognize_shared(frame: Arc<RgbaFrame>, options: OcrOptions) -> OcrOutput
             text: String::new(),
             lines: Vec::new(),
             table: None,
-            qr_codes,
+            codes,
             error: Some(error.to_string()),
         },
     }
@@ -621,49 +621,297 @@ fn char_weight(ch: char) -> f32 {
     }
 }
 
-fn decode_qr(frame: &RgbaFrame) -> Vec<OcrQrCode> {
+const QR_MAX_EDGE: u32 = 2048;
+const BARCODE_MAX_PIXELS: u64 = 16_000_000;
+const BARCODE_MAX_EXTENT: u32 = 512;
+const BARCODE_MIN_TRANSITIONS: u32 = 8;
+
+const BARCODE_FORMATS: [rxing::BarcodeFormat; 9] = [
+    rxing::BarcodeFormat::EAN_13,
+    rxing::BarcodeFormat::EAN_8,
+    rxing::BarcodeFormat::UPC_A,
+    rxing::BarcodeFormat::UPC_E,
+    rxing::BarcodeFormat::CODE_39,
+    rxing::BarcodeFormat::CODE_93,
+    rxing::BarcodeFormat::CODE_128,
+    rxing::BarcodeFormat::ITF,
+    rxing::BarcodeFormat::CODABAR,
+];
+
+fn decode_codes(frame: &RgbaFrame) -> Vec<OcrCode> {
+    let gray = gray_image(frame);
+    let mut codes = decode_qr(&gray);
+    if codes.is_empty()
+        && let Some(code) = decode_barcode(&gray)
+    {
+        codes.push(code);
+    }
+    codes
+}
+
+fn gray_image(frame: &RgbaFrame) -> image::GrayImage {
     let mut gray = image::GrayImage::new(frame.width(), frame.height());
     let packed = frame.packed_pixels();
     for (target, source) in gray.pixels_mut().zip(packed.as_ref().as_chunks::<4>().0) {
         *target = image::Luma([core_types::luma8(source[0], source[1], source[2])]);
     }
+    gray
+}
 
-    const QR_MAX_EDGE: u32 = 2048;
+fn decode_qr(gray: &image::GrayImage) -> Vec<OcrCode> {
     let long_edge = gray.width().max(gray.height());
-    let gray = if long_edge > QR_MAX_EDGE {
+    let scan = if long_edge > QR_MAX_EDGE {
         let scale = QR_MAX_EDGE as f32 / long_edge as f32;
         image::imageops::resize(
-            &gray,
+            gray,
             ((gray.width() as f32 * scale).round() as u32).max(1),
             ((gray.height() as f32 * scale).round() as u32).max(1),
             image::imageops::FilterType::Triangle,
         )
     } else {
-        gray
+        gray.clone()
     };
 
-    let scan_width = gray.width();
-    let scan_height = gray.height();
-    let mut prepared = rqrr::PreparedImage::prepare(gray);
-    let mut codes: Vec<OcrQrCode> = Vec::new();
+    let scan_width = scan.width();
+    let scan_height = scan.height();
+    let mut prepared = rqrr::PreparedImage::prepare(scan);
+    let mut codes: Vec<OcrCode> = Vec::new();
     for grid in prepared.detect_grids() {
         if let Ok((_, content)) = grid.decode()
             && !content.is_empty()
             && !codes.iter().any(|code| code.content == content)
         {
-            codes.push(OcrQrCode {
+            codes.push(OcrCode {
                 content,
                 rect: qr_rect(
                     grid.bounds,
                     scan_width,
                     scan_height,
-                    frame.width(),
-                    frame.height(),
+                    gray.width(),
+                    gray.height(),
                 ),
             });
         }
     }
     codes
+}
+
+fn decode_barcode(gray: &image::GrayImage) -> Option<OcrCode> {
+    let pixels = u64::from(gray.width()) * u64::from(gray.height());
+    let scan = if pixels > BARCODE_MAX_PIXELS {
+        let scale = (BARCODE_MAX_PIXELS as f64 / pixels as f64).sqrt();
+        std::borrow::Cow::Owned(image::imageops::resize(
+            gray,
+            ((gray.width() as f64 * scale).round() as u32).max(1),
+            ((gray.height() as f64 * scale).round() as u32).max(1),
+            image::imageops::FilterType::Triangle,
+        ))
+    } else {
+        std::borrow::Cow::Borrowed(gray)
+    };
+
+    let (content, points) = scan_barcode_rows(scan.as_ref())?;
+    if content.is_empty() {
+        return None;
+    }
+    let rect = barcode_rect(scan.as_ref(), &points)?;
+    Some(OcrCode {
+        content,
+        rect: scale_rect(
+            rect,
+            gray.width() as f32 / scan.width() as f32,
+            gray.height() as f32 / scan.height() as f32,
+            gray.width(),
+            gray.height(),
+        ),
+    })
+}
+
+fn scan_barcode_rows(gray: &image::GrayImage) -> Option<(String, Vec<rxing::Point>)> {
+    use rxing::oned::{MultiFormatOneDReader, OneDReader};
+
+    let width = gray.width();
+    let height = gray.height();
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let hints = rxing::DecodeHints {
+        PossibleFormats: Some(BARCODE_FORMATS.into_iter().collect()),
+        ..Default::default()
+    };
+    let mut reader = MultiFormatOneDReader::new(&hints);
+    let source = rxing::Luma8Source::new_with_slice(gray.as_raw(), width, height).ok()?;
+    let bitmap = rxing::BinaryBitmap::new(rxing::common::HybridBinarizer::new(source));
+    let stride = width as usize;
+    let data = gray.as_raw();
+    let step = (height / 360).max(2);
+    for y in (0..height).step_by(step as usize) {
+        let start = y as usize * stride;
+        if transitions(&data[start..start + stride])
+            .is_none_or(|count| count < BARCODE_MIN_TRANSITIONS)
+        {
+            continue;
+        }
+        let Ok(mut row) = bitmap.get_black_row(y as usize) else {
+            continue;
+        };
+        if let Ok(result) = reader.decode_row(y, &row, &hints) {
+            return Some(barcode_hit(result, y, width, false));
+        }
+        row.to_mut().reverse();
+        if let Ok(result) = reader.decode_row(y, &row, &hints) {
+            return Some(barcode_hit(result, y, width, true));
+        }
+    }
+    None
+}
+
+fn barcode_hit(
+    result: rxing::RXingResult,
+    row: u32,
+    width: u32,
+    reversed: bool,
+) -> (String, Vec<rxing::Point>) {
+    let points = result
+        .getPoints()
+        .iter()
+        .map(|point| {
+            let x = if reversed {
+                width as f32 - point.x - 1.0
+            } else {
+                point.x
+            };
+            rxing::Point {
+                x: x.clamp(0.0, width as f32 - 1.0),
+                y: row as f32,
+            }
+        })
+        .collect();
+    (result.getText().trim().to_owned(), points)
+}
+
+fn scale_rect(
+    rect: PhysicalRect,
+    scale_x: f32,
+    scale_y: f32,
+    width: u32,
+    height: u32,
+) -> PhysicalRect {
+    let to_x = |value: i32| ((value as f32) * scale_x).round().clamp(0.0, width as f32) as i32;
+    let to_y = |value: i32| ((value as f32) * scale_y).round().clamp(0.0, height as f32) as i32;
+    let left = to_x(rect.origin.x);
+    let top = to_y(rect.origin.y);
+    let right = to_x(rect.origin.x + rect.size.width as i32);
+    let bottom = to_y(rect.origin.y + rect.size.height as i32);
+    PhysicalRect::new(
+        left,
+        top,
+        (right - left).max(1) as u32,
+        (bottom - top).max(1) as u32,
+    )
+}
+
+fn barcode_rect(gray: &image::GrayImage, points: &[rxing::Point]) -> Option<PhysicalRect> {
+    let width = gray.width();
+    let height = gray.height();
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let mut left = f32::MAX;
+    let mut top = f32::MAX;
+    let mut right = f32::MIN;
+    let mut bottom = f32::MIN;
+    for point in points {
+        if !point.x.is_finite() || !point.y.is_finite() {
+            continue;
+        }
+        left = left.min(point.x);
+        top = top.min(point.y);
+        right = right.max(point.x);
+        bottom = bottom.max(point.y);
+    }
+    if left == f32::MAX || right - left < 1.0 {
+        return None;
+    }
+    let x_start = left.max(0.0).floor() as u32;
+    let x_end = (right.min(width as f32).ceil() as u32).min(width);
+    if x_end <= x_start + 1 {
+        return None;
+    }
+    let center = (((top + bottom) / 2.0).round() as u32).min(height - 1);
+    let (band_top, band_bottom) = horizontal_extent(gray, center, x_start, x_end)
+        .unwrap_or_else(|| fallback_extent(center, (x_end - x_start) as f32, height));
+    Some(PhysicalRect::new(
+        x_start as i32,
+        band_top as i32,
+        x_end - x_start,
+        band_bottom - band_top + 1,
+    ))
+}
+
+fn horizontal_extent(
+    gray: &image::GrayImage,
+    center: u32,
+    x_start: u32,
+    x_end: u32,
+) -> Option<(u32, u32)> {
+    let reference = row_transitions(gray, center, x_start, x_end)?;
+    if reference < BARCODE_MIN_TRANSITIONS {
+        return None;
+    }
+    let minimum = (reference / 3).max(4);
+    let mut top = center;
+    let mut bottom = center;
+    while top > 0 && center - top < BARCODE_MAX_EXTENT {
+        match row_transitions(gray, top - 1, x_start, x_end) {
+            Some(count) if count >= minimum => top -= 1,
+            _ => break,
+        }
+    }
+    while bottom + 1 < gray.height() && bottom - center < BARCODE_MAX_EXTENT {
+        match row_transitions(gray, bottom + 1, x_start, x_end) {
+            Some(count) if count >= minimum => bottom += 1,
+            _ => break,
+        }
+    }
+    Some((top, bottom))
+}
+
+fn row_transitions(gray: &image::GrayImage, y: u32, x_start: u32, x_end: u32) -> Option<u32> {
+    let stride = gray.width() as usize;
+    let start = y as usize * stride + x_start as usize;
+    let end = y as usize * stride + x_end as usize;
+    transitions(gray.as_raw().get(start..end)?)
+}
+
+fn transitions(values: &[u8]) -> Option<u32> {
+    let mut min = u8::MAX;
+    let mut max = 0u8;
+    for &value in values {
+        min = min.min(value);
+        max = max.max(value);
+    }
+    if max.saturating_sub(min) < 32 {
+        return None;
+    }
+    let threshold = (u16::from(min) + u16::from(max)) / 2;
+    let mut count = 0;
+    let mut previous: Option<bool> = None;
+    for &value in values {
+        let dark = u16::from(value) < threshold;
+        if previous.is_some_and(|previous| previous != dark) {
+            count += 1;
+        }
+        previous = Some(dark);
+    }
+    Some(count)
+}
+
+fn fallback_extent(center: u32, length: f32, limit: u32) -> (u32, u32) {
+    let half = (length * 0.12).clamp(9.0, BARCODE_MAX_EXTENT as f32 / 2.0);
+    let start = (center as f32 - half).max(0.0) as u32;
+    let end = ((center as f32 + half).min(limit as f32 - 1.0)).max(start as f32) as u32;
+    (start, end)
 }
 
 fn qr_rect(
@@ -870,8 +1118,77 @@ mod tests {
     }
 
     #[test]
-    fn blank_frame_has_no_qr_codes() {
-        assert!(decode_qr(&blank_frame()).is_empty());
+    fn blank_frame_has_no_codes() {
+        assert!(decode_codes(&blank_frame()).is_empty());
+    }
+
+    fn render_barcode(
+        content: &str,
+        format: rxing::BarcodeFormat,
+        mirrored: bool,
+    ) -> (RgbaFrame, u32, u32) {
+        use rxing::{MultiFormatWriter, Writer as _};
+
+        let matrix = MultiFormatWriter
+            .encode(content, &format, 480, 140)
+            .expect("encode a barcode");
+        let margin = 64u32;
+        let width = matrix.width() + margin * 2;
+        let height = matrix.height() + margin * 2;
+        let mut pixels = vec![255u8; (width * height * 4) as usize];
+        for y in 0..matrix.height() {
+            for x in 0..matrix.width() {
+                let source_x = if mirrored { matrix.width() - 1 - x } else { x };
+                if matrix.get(source_x, y) {
+                    let offset = (((y + margin) * width + (x + margin)) * 4) as usize;
+                    pixels[offset..offset + 3].fill(0);
+                }
+            }
+        }
+        (
+            RgbaFrame::from_pixels(width, height, pixels).unwrap(),
+            margin,
+            matrix.height(),
+        )
+    }
+
+    #[test]
+    fn code128_barcode_decodes_with_bounds() {
+        let (frame, margin, matrix_height) =
+            render_barcode("CAPIN-123", rxing::BarcodeFormat::CODE_128, false);
+        let codes = decode_codes(&frame);
+        assert_eq!(codes.len(), 1);
+        assert_eq!(codes[0].content, "CAPIN-123");
+        let rect = codes[0].rect;
+        assert!(rect.origin.x >= margin as i32 - 2);
+        assert!(rect.origin.y <= (margin + 4) as i32);
+        assert!(rect.origin.y + rect.size.height as i32 >= (margin + matrix_height - 4) as i32);
+        assert!(rect.size.height >= 20);
+        assert!(rect.size.height <= matrix_height + 8);
+    }
+
+    #[test]
+    fn ean13_barcode_decodes() {
+        let (frame, _, _) = render_barcode("5901234123457", rxing::BarcodeFormat::EAN_13, false);
+        let codes = decode_codes(&frame);
+        assert_eq!(codes.len(), 1);
+        assert_eq!(codes[0].content, "5901234123457");
+    }
+
+    #[test]
+    fn upside_down_code128_barcode_decodes() {
+        let (frame, _, _) = render_barcode("CAPIN-123", rxing::BarcodeFormat::CODE_128, true);
+        let codes = decode_codes(&frame);
+        assert_eq!(codes.len(), 1);
+        assert_eq!(codes[0].content, "CAPIN-123");
+    }
+
+    #[test]
+    fn scaled_rect_maps_back_to_original() {
+        assert_eq!(
+            scale_rect(PhysicalRect::new(100, 50, 200, 40), 0.5, 0.5, 1000, 600),
+            PhysicalRect::new(50, 25, 100, 20)
+        );
     }
 
     #[test]

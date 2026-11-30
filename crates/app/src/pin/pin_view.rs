@@ -147,18 +147,18 @@ impl Render for PinView {
             .child(body)
             .children(text_layers)
             .children(flash);
-        let qr_overlay = self
-            .qr()
+        let code_overlay = self
+            .code()
             .filter(|_| {
                 self.hover
-                    && self.hover_qr
+                    && self.hover_code
                     && !self.values.borrow().click_through
                     && self.drag.is_none()
             })
-            .and_then(|qr| {
-                let (left, top, width, height) = self.qr_display_rect(window.viewport_size())?;
+            .and_then(|code| {
+                let (left, top, width, height) = self.code_display_rect(window.viewport_size())?;
                 let language = settings_state::get().language;
-                let url = pin_qr::qr_url(&qr.content);
+                let url = pin_qr::qr_url(&code.content);
                 let accent = theme.accent;
                 let dim = width.min(height).max(1.0);
                 let radius = (dim * 0.08).clamp(3.0, 12.0);
@@ -200,7 +200,7 @@ impl Render for PinView {
                                 }),
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
-                                let Some(code) = this.qr_code().map(str::to_owned) else {
+                                let Some(code) = this.code_text().map(str::to_owned) else {
                                     return;
                                 };
                                 if let Some(url) = pin_qr::qr_url(&code) {
@@ -245,7 +245,7 @@ impl Render for PinView {
                                     }),
                                 )
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.copy_qr(cx);
+                                    this.copy_code(cx);
                                     cx.stop_propagation();
                                 }))
                                 .flex()
@@ -420,7 +420,7 @@ impl Render for PinView {
                     return;
                 }
                 let over_text = this.text_index_at(event.position).is_some();
-                let over_qr = this.qr_hit(event.position, window.viewport_size());
+                let over_code = this.code_hit(event.position, window.viewport_size());
                 let mut changed = false;
                 if !this.hover {
                     this.hover = true;
@@ -431,8 +431,8 @@ impl Render for PinView {
                     this.hover_text = over_text;
                     changed = true;
                 }
-                if over_qr != this.hover_qr {
-                    this.hover_qr = over_qr;
+                if over_code != this.hover_code {
+                    this.hover_code = over_code;
                     changed = true;
                 }
                 if changed {
@@ -444,9 +444,9 @@ impl Render for PinView {
                 cx.listener(|this, event: &MouseUpEvent, window, cx| {
                     let display = window.display(cx).map(|display| display.id());
                     this.display = display;
-                    let over_qr = this.qr_hit(event.position, window.viewport_size());
-                    let qr_changed = over_qr != this.hover_qr;
-                    this.hover_qr = over_qr;
+                    let over_code = this.code_hit(event.position, window.viewport_size());
+                    let code_changed = over_code != this.hover_code;
+                    this.hover_code = over_code;
                     if this.drag.take().is_some() {
                         update_bounds(this.id, window.bounds(), display);
                         cx.notify();
@@ -457,7 +457,7 @@ impl Render for PinView {
                     } else {
                         update_bounds(this.id, window.bounds(), display);
                     }
-                    if qr_changed {
+                    if code_changed {
                         cx.notify();
                     }
                 }),
@@ -477,8 +477,8 @@ impl Render for PinView {
                     this.hover_text = false;
                     changed = true;
                 }
-                if this.hover_qr {
-                    this.hover_qr = false;
+                if this.hover_code {
+                    this.hover_code = false;
                     changed = true;
                 }
                 if this.hover {
@@ -525,7 +525,7 @@ impl Render for PinView {
                 }
             }))
             .child(content)
-            .children(qr_overlay);
+            .children(code_overlay);
 
         root.children(hud.map(|message| {
             let duration = if cx.reduce_motion() {
