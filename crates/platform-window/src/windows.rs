@@ -43,10 +43,7 @@ pub(super) fn hold_instance_mutex(name: &str) -> bool {
 
     let name: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
     // SAFETY: `name` is NUL-terminated and the returned handle is never closed, so the mutex lives until exit.
-    matches!(
-        unsafe { CreateMutexW(None, false, PCWSTR(name.as_ptr())) },
-        Ok(_)
-    )
+    unsafe { CreateMutexW(None, false, PCWSTR(name.as_ptr())) }.is_ok()
 }
 
 pub(super) fn trim_working_set() {
