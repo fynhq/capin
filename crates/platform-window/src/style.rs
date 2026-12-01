@@ -84,3 +84,41 @@ impl WindowStyle {
         keeps_visible_when_inactive: true,
     };
 }
+
+#[cfg(test)]
+mod tests {
+    use super::WindowStyle;
+
+    #[test]
+    fn helper_windows_stay_out_of_captures() {
+        for style in [
+            WindowStyle::OVERLAY,
+            WindowStyle::CAPTURE_BAR,
+            WindowStyle::CAPTURE_OUTLINE,
+            WindowStyle::RECORD_HIGHLIGHT,
+            WindowStyle::INLINE_EDITOR,
+        ] {
+            assert!(style.always_on_top);
+            assert!(style.skip_taskbar);
+            assert!(style.exclude_from_capture);
+        }
+    }
+
+    #[test]
+    fn pins_are_capturable_and_menu_windows_are_not() {
+        let pin = WindowStyle::PIN;
+        let menu = WindowStyle::PIN_MENU;
+        assert!(!pin.exclude_from_capture);
+        assert!(pin.keeps_visible_when_inactive);
+        assert!(menu.exclude_from_capture);
+        assert!(!menu.keeps_visible_when_inactive);
+    }
+
+    #[test]
+    fn capture_bars_do_not_steal_focus() {
+        let bar = WindowStyle::CAPTURE_BAR;
+        assert!(bar.no_activate);
+        assert_eq!(WindowStyle::HINTS, bar);
+        assert_eq!(WindowStyle::RECORD_HIGHLIGHT, WindowStyle::CAPTURE_OUTLINE);
+    }
+}

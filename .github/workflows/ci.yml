@@ -53,6 +53,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Check platform crates
         run: cargo check -p platform-capture -p platform-window -p platform-ocr -p platform-record -p app --locked
+      - name: Test platform crates
+        run: cargo test -p platform-capture -p platform-window -p platform-ocr -p platform-record --locked
       - name: Verify clippy
         run: cargo clippy --version
       - name: Clippy app
