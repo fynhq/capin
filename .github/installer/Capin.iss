@@ -94,9 +94,15 @@ Name: "{userprograms}\Capin"; Filename: "{app}\capin.exe"; WorkingDir: "{app}"
 Name: "{userdesktop}\Capin"; Filename: "{app}\capin.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\capin.exe"; Description: "{cm:LaunchProgram,Capin}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+; Relaunch the instance Setup closed. Installs without a running instance
+; keep the default-checked "Launch Capin" entry on the Finished page.
+Filename: "{app}\capin.exe"; WorkingDir: "{app}"; Flags: nowait; Check: RelaunchAfterUpgrade
+Filename: "{app}\capin.exe"; Description: "{cm:LaunchProgram,Capin}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent; Check: OfferLaunchOnFinish
 
 [Code]
+var
+  WasRunning: Boolean;
+
 function NormalizeVersion(const V: String): String;
 var
   P: Integer;
@@ -194,6 +200,7 @@ var
   InstalledVersion: String;
 begin
   Result := True;
+  WasRunning := CheckForMutexes('Local\Capin_SingleInstance');
 
   if GetInstalledVersion(InstalledVersion) then
   begin
@@ -211,7 +218,43 @@ begin
       Result := False;
       Exit;
     end;
+  end
+  else if WasRunning then
+  begin
+    Log('Capin is running but no registered installation was found.');
+    SuppressibleMsgBox(
+      'Capin is currently running, but Setup could not find a registered installation.' +
+      Chr(13) + Chr(10) + Chr(13) + Chr(10) +
+      'Please close all Capin instances and run Setup again.',
+      mbError, MB_OK, IDOK);
+    Result := False;
+    Exit;
   end;
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  Result := True;
+  while CheckForMutexes('Local\Capin_SingleInstance') do
+  begin
+    if SuppressibleMsgBox(
+      'Capin is currently running. Please close all instances and click OK to continue, or Cancel to exit.',
+      mbError, MB_OKCANCEL, IDCANCEL) <> IDOK then
+    begin
+      Result := False;
+      Exit;
+    end;
+  end;
+end;
+
+function RelaunchAfterUpgrade(): Boolean;
+begin
+  Result := WasRunning;
+end;
+
+function OfferLaunchOnFinish(): Boolean;
+begin
+  Result := not WasRunning;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

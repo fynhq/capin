@@ -78,6 +78,18 @@ pub fn trim_working_set() {
     }
 }
 
+pub fn hold_instance_mutex(name: &str) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        windows::hold_instance_mutex(name)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = name;
+        false
+    }
+}
+
 pub fn show_native_menu(items: &[String], selected: usize) -> Option<usize> {
     #[cfg(target_os = "macos")]
     {

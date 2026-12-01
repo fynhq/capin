@@ -37,6 +37,18 @@ use windows::core::GUID;
 
 use crate::{BackdropMaterial, PlatformWindowError, WindowStyle};
 
+pub(super) fn hold_instance_mutex(name: &str) -> bool {
+    use windows::Win32::System::Threading::CreateMutexW;
+    use windows::core::PCWSTR;
+
+    let name: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: `name` is NUL-terminated and the returned handle is never closed, so the mutex lives until exit.
+    matches!(
+        unsafe { CreateMutexW(None, false, PCWSTR(name.as_ptr())) },
+        Ok(_)
+    )
+}
+
 pub(super) fn trim_working_set() {
     // SAFETY: the pseudo-handle refers to this process; -1 sizes request a trim.
     unsafe {
@@ -130,8 +142,7 @@ fn place_on_monitor_impl(
 fn client_frame_insets(hwnd: HWND) -> (i32, i32, i32, i32) {
     let mut window_rect = RECT::default();
     let mut client_rect = RECT::default();
-    // SAFETY: both output buffers match the requested structures and hwnd
-    // belongs to a live window created by the caller.
+    // SAFETY: both output buffers match the requested structures and hwnd is live.
     if unsafe { GetWindowRect(hwnd, &mut window_rect) }.is_err()
         || unsafe { GetClientRect(hwnd, &mut client_rect) }.is_err()
     {

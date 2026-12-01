@@ -15,6 +15,12 @@ fn instance_lock() -> &'static Mutex<Option<File>> {
 }
 
 pub fn acquire_single_instance() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        if !platform_window::hold_instance_mutex("Local\\Capin_SingleInstance") {
+            crate::logging::log_warn!("storage", "failed to create the instance mutex");
+        }
+    }
     let Some(directory) = crate::paths::app_data_dir() else {
         return true;
     };

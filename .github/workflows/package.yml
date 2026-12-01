@@ -185,6 +185,67 @@ jobs:
             throw "capin.exe ProductVersion is '$($exeInfo.ProductVersion)', expected '$version'"
           }
           Write-Host "[smoke] executable resources verified"
+          # Upgrade over a running instance: Setup must close it and, in
+          # silent mode, start it again after the upgrade.
+          $app = Join-Path $installDir "capin.exe"
+          $oldProc = Start-Process -FilePath $app -WorkingDirectory $installDir -PassThru
+          $deadline = (Get-Date).AddSeconds(15)
+          $appMutex = $null
+          while (-not $appMutex -and ((Get-Date) -lt $deadline)) {
+            try {
+              $appMutex = [System.Threading.Mutex]::OpenExisting("Local\Capin_SingleInstance")
+            } catch {
+              Start-Sleep -Milliseconds 250
+            }
+          }
+          if (-not $appMutex) { throw "Capin did not start" }
+          $appMutex.Dispose()
+          Write-Host "[smoke] app running (pid $($oldProc.Id))"
+          $exit = Invoke-Setup -Label "upgrade" -FilePath $setup.FullName `
+            -SetupArgs @("/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART")
+          if ($exit -ne 0) {
+            throw "upgrade over a running instance failed with exit code $exit"
+          }
+          $deadline = (Get-Date).AddSeconds(15)
+          while (-not $oldProc.HasExited -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 250
+          }
+          if (-not $oldProc.HasExited) {
+            throw "Setup did not close the running Capin instance"
+          }
+          Write-Host "[smoke] upgrade over running instance verified"
+          $deadline = (Get-Date).AddSeconds(15)
+          $relaunched = @()
+          while ($relaunched.Count -eq 0 -and ((Get-Date) -lt $deadline)) {
+            $relaunched = @(Get-Process -Name capin -ErrorAction SilentlyContinue)
+            if ($relaunched.Count -eq 0) { Start-Sleep -Milliseconds 250 }
+          }
+          if ($relaunched.Count -eq 0) {
+            throw "Capin was not relaunched after the silent upgrade"
+          }
+          if ($relaunched.Count -ne 1) {
+            throw "unexpected Capin process count after the upgrade: $($relaunched.Count)"
+          }
+          if ($relaunched[0].Id -eq $oldProc.Id) {
+            throw "Capin was not restarted as a new process"
+          }
+          Write-Host "[smoke] relaunch verified (pid $($relaunched[0].Id))"
+          Stop-Process -Name capin -Force
+          $deadline = (Get-Date).AddSeconds(15)
+          while ($true) {
+            $appMutex = $null
+            try {
+              $appMutex = [System.Threading.Mutex]::OpenExisting("Local\Capin_SingleInstance")
+            } catch {
+              break
+            }
+            $appMutex.Dispose()
+            if ((Get-Date) -ge $deadline) {
+              throw "Capin mutex stayed alive after stopping it"
+            }
+            Start-Sleep -Milliseconds 250
+          }
+          Write-Host "[smoke] app stopped"
           $uninstaller = Join-Path $installDir "unins000.exe"
           if (!(Test-Path $uninstaller)) { throw "uninstaller not found" }
           $exit = Invoke-Setup -Label "uninstall" -FilePath $uninstaller `
