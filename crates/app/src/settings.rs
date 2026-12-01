@@ -155,6 +155,14 @@ impl SettingsSection {
             (Self::Shortcuts, true) => icons::SHORTCUTS_FILLED,
         }
     }
+
+    fn indicator_top(self) -> f32 {
+        let index = Self::ALL
+            .iter()
+            .position(|candidate| *candidate == self)
+            .unwrap_or(0) as f32;
+        index * (layout::NAV_ITEM_HEIGHT + 2.0) + (layout::NAV_ITEM_HEIGHT - 16.0) / 2.0
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -369,6 +377,8 @@ impl Theme {
 
 pub(crate) struct SettingsView {
     section: SettingsSection,
+    nav_indicator_from: f32,
+    nav_indicator_serial: u64,
     scroll_handle: ScrollHandle,
     accent: Option<u32>,
     last_accent: Option<u32>,
@@ -405,9 +415,12 @@ impl SettingsView {
             state.set_placeholder(settings_state::DEFAULT_FILENAME_TEMPLATE, window, cx);
             state.set_editor_style(input_editor_style(&theme));
         });
+        let section = SettingsSection::from_code(&settings.settings_section)
+            .unwrap_or(SettingsSection::General);
         let mut view = Self {
-            section: SettingsSection::from_code(&settings.settings_section)
-                .unwrap_or(SettingsSection::General),
+            section,
+            nav_indicator_from: section.indicator_top(),
+            nav_indicator_serial: 0,
             scroll_handle: ScrollHandle::new(),
             accent: system_accent_hex(),
             last_accent: None,
@@ -531,6 +544,10 @@ fn select_section(
     section: SettingsSection,
     cx: &mut Context<SettingsView>,
 ) {
+    if view.section != section {
+        view.nav_indicator_from = view.section.indicator_top();
+        view.nav_indicator_serial = view.nav_indicator_serial.wrapping_add(1);
+    }
     view.section = section;
     view.scroll_handle.set_offset(point(px(0.0), px(0.0)));
     view.select_menu = None;

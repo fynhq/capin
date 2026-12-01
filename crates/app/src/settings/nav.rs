@@ -79,12 +79,13 @@ impl SettingsView {
             nav.push(item.into_any_element());
         }
 
-        let selected_index = SettingsSection::ALL
-            .iter()
-            .position(|candidate| *candidate == self.section)
-            .unwrap_or(0) as f32;
-        let indicator_top = selected_index * (layout::NAV_ITEM_HEIGHT + 2.0)
-            + (layout::NAV_ITEM_HEIGHT - 16.0) / 2.0;
+        let indicator_top = self.section.indicator_top();
+        let indicator_from = self.nav_indicator_from;
+        let duration = if cx.reduce_motion() {
+            Duration::ZERO
+        } else {
+            Duration::from_millis(160)
+        };
         let indicator = div()
             .absolute()
             .left(px(0.0))
@@ -92,7 +93,17 @@ impl SettingsView {
             .w(px(3.0))
             .h(px(16.0))
             .rounded(px(1.5))
-            .bg(theme.accent);
+            .bg(theme.accent)
+            .with_animation(
+                SharedString::from(format!(
+                    "settings-nav-indicator-{}",
+                    self.nav_indicator_serial
+                )),
+                Animation::new(duration).with_easing(|delta| 1.0 - (1.0 - delta).powi(3)),
+                move |indicator, delta| {
+                    indicator.top(px(indicator_from + (indicator_top - indicator_from) * delta))
+                },
+            );
         let nav = div()
             .id("settings-nav")
             .role(Role::Navigation)
@@ -218,5 +229,21 @@ impl SettingsView {
                     .on_click(cx.listener(|this, _, _, cx| this.open_project(cx)))
                     .child(version),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SettingsSection, layout};
+
+    #[test]
+    fn indicator_positions_follow_the_navigation_order() {
+        let tops: Vec<f32> = SettingsSection::ALL
+            .iter()
+            .map(|section| section.indicator_top())
+            .collect();
+        for pair in tops.windows(2) {
+            assert_eq!(pair[1] - pair[0], layout::NAV_ITEM_HEIGHT + 2.0);
+        }
     }
 }
