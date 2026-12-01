@@ -23,6 +23,7 @@ const COMPLETE_LINGER: Duration = Duration::from_millis(3000);
 thread_local! {
     static RECORD_BAR: std::cell::RefCell<Option<WeakEntity<RecordBar>>> =
         const { std::cell::RefCell::new(None) };
+    static RECORD_WINDOW: std::cell::Cell<Option<AnyWindowHandle>> = const { std::cell::Cell::new(None) };
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -43,9 +44,39 @@ pub(crate) fn handle_shortcut(shortcut: RecordShortcut, cx: &mut App) {
     }
 }
 
+fn active_bar() -> Option<Entity<RecordBar>> {
+    RECORD_BAR.with(|slot| slot.borrow().as_ref().and_then(|weak| weak.upgrade()))
+}
+
+pub(crate) fn has_active() -> bool {
+    active_bar().is_some()
+}
+
+pub(crate) fn owns_window(handle: &AnyWindowHandle) -> bool {
+    RECORD_WINDOW.with(|window| {
+        window
+            .get()
+            .is_some_and(|window| window.window_id() == handle.window_id())
+    })
+}
+
+fn clear_registered_bar(window_handle: AnyWindowHandle) -> bool {
+    let active = RECORD_WINDOW.with(|window| {
+        window
+            .get()
+            .is_some_and(|window| window.window_id() == window_handle.window_id())
+    });
+    if active {
+        RECORD_WINDOW.with(|window| window.set(None));
+        RECORD_BAR.with(|slot| *slot.borrow_mut() = None);
+        crate::hotkey::set_recording_shortcuts(false);
+    }
+    active
+}
+
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 pub(crate) fn shutdown(cx: &mut App, timeout: Duration) -> bool {
-    let view = RECORD_BAR.with(|slot| slot.borrow().as_ref().and_then(|weak| weak.upgrade()));
+    let view = active_bar();
     if let Some(view) = view {
         return view.update(cx, |bar, _| bar.shutdown(timeout));
     }
@@ -53,7 +84,11 @@ pub(crate) fn shutdown(cx: &mut App, timeout: Duration) -> bool {
     platform_record::wait_active(timeout)
 }
 
-pub fn start(target: CaptureTarget, cx: &mut App) {
+pub fn start(target: CaptureTarget, cx: &mut App) -> bool {
+    if has_active() {
+        log_info!("record", "recording already active; ignoring request");
+        return false;
+    }
     log_info!("record", "recording requested for {:?}", target);
     let settings = settings_state::get();
     let (width, height) = platform_record::target_dimensions(target)
@@ -63,7 +98,7 @@ pub fn start(target: CaptureTarget, cx: &mut App) {
         Ok(path) => path,
         Err(error) => {
             log_error!("record", "failed to prepare the recording output: {error}");
-            return;
+            return false;
         }
     };
     let cleanup_path = output.clone();
@@ -118,13 +153,16 @@ pub fn start(target: CaptureTarget, cx: &mut App) {
         },
     ) {
         Ok(entity) => {
+            RECORD_WINDOW.with(|window| window.set(Some(entity.read(cx).window_handle)));
             RECORD_BAR.with(|slot| *slot.borrow_mut() = Some(entity.downgrade()));
+            true
         }
         Err(error) => {
             let _ = std::fs::remove_file(&cleanup_path);
             crate::hotkey::set_recording_shortcuts(false);
             crate::region_outline::close(cx);
             log_error!("record", "failed to open recording bar: {error}");
+            false
         }
     }
 }
@@ -188,9 +226,9 @@ impl RecordBar {
             auto_close_scheduled: false,
             closing: false,
         };
-        cx.on_release(|_, cx| {
-            crate::hotkey::set_recording_shortcuts(false);
-            RECORD_BAR.with(|slot| *slot.borrow_mut() = None);
+        let release_handle = window_handle;
+        cx.on_release(move |_, cx| {
+            clear_registered_bar(release_handle);
             crate::record_spotlight::close(cx);
             crate::region_outline::close(cx);
         })
@@ -384,8 +422,7 @@ impl RecordBar {
         if !self.output_saved() {
             let _ = std::fs::remove_file(&self.output);
         }
-        crate::hotkey::set_recording_shortcuts(false);
-        RECORD_BAR.with(|slot| *slot.borrow_mut() = None);
+        clear_registered_bar(self.window_handle);
         crate::record_spotlight::close(cx);
         crate::region_outline::close(cx);
         self.closing = true;
