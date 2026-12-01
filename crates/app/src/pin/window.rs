@@ -1,11 +1,32 @@
+use std::cell::Cell;
 use std::time::Instant;
 
 use super::*;
 
 use crate::logging::log_debug;
 
+thread_local! {
+    static RESTORE_IN_FLIGHT: Cell<bool> = const { Cell::new(false) };
+}
+
+enum RestoreContent {
+    Image { frame: RgbaFrame, hash: u64 },
+    Text(String),
+}
+
+struct PlannedPin {
+    entry: PersistedPin,
+    content: RestoreContent,
+    estimated_bytes: f64,
+}
+
+struct RestorePlan {
+    ready: Vec<PlannedPin>,
+    deferred: Vec<PersistedPin>,
+}
+
 pub(crate) fn restore(cx: &mut App) {
-    if PINS.with(|pins| !pins.borrow().is_empty()) {
+    if PINS.with(|pins| !pins.borrow().is_empty()) || RESTORE_IN_FLIGHT.with(Cell::get) {
         return;
     }
     let Some(directory) = crate::paths::pins_dir() else {
@@ -15,55 +36,109 @@ pub(crate) fn restore(cx: &mut App) {
     if entries.is_empty() {
         return;
     }
+    RESTORE_IN_FLIGHT.with(|flag| flag.set(true));
+    let plan_directory = directory.clone();
+    let started = Instant::now();
+    cx.spawn(async move |cx| {
+        let plan = cx
+            .background_executor()
+            .spawn(async move { plan_restore(entries, &plan_directory) })
+            .await;
+        cx.update(|cx| apply_restore_plan(plan, &directory, started, cx));
+    })
+    .detach();
+}
 
+fn plan_restore(entries: Vec<PersistedPin>, directory: &Path) -> RestorePlan {
+    let mut ready = Vec::new();
     let mut deferred = Vec::new();
-    let mut restored = 0usize;
     let mut restored_bytes = 0.0f64;
     for entry in entries {
-        if restored >= MAX_RESTORED_PINS {
-            if manifest::is_usable(&entry, &directory) {
-                deferred.push(entry);
-            }
+        if !manifest::is_usable(&entry, directory) {
             continue;
         }
-        if !entry.x.is_finite()
-            || !entry.y.is_finite()
-            || !entry.width.is_finite()
-            || !entry.height.is_finite()
-            || entry.width < 1.0
-            || entry.height < 1.0
-        {
+        if ready.len() >= MAX_RESTORED_PINS {
+            deferred.push(entry);
             continue;
         }
-        let estimated = f64::from(entry.width.max(1.0)) * f64::from(entry.height.max(1.0)) * 16.0;
-        if restored > 0 && restored_bytes + estimated > MAX_RESTORE_ESTIMATED_BYTES {
-            if manifest::is_usable(&entry, &directory) {
-                deferred.push(entry);
-            }
-            continue;
-        }
+        let window_bytes =
+            f64::from(entry.width.max(1.0)) * f64::from(entry.height.max(1.0)) * 16.0;
         let content = match entry.kind.as_str() {
             "image" => {
-                let Some(name) = entry
-                    .image
-                    .as_deref()
-                    .and_then(|name| Path::new(name).file_name().map(|name| name.to_owned()))
-                else {
+                let Some(path) = image_path(&entry, directory) else {
                     continue;
                 };
-                let path = directory.join(name);
+                let Some(size) = image_dimensions(&path) else {
+                    continue;
+                };
+                let estimated_bytes =
+                    window_bytes + f64::from(size.width) * f64::from(size.height) * 4.0;
+                if !ready.is_empty()
+                    && restored_bytes + estimated_bytes > MAX_RESTORE_ESTIMATED_BYTES
+                {
+                    deferred.push(entry);
+                    continue;
+                }
                 let Some(frame) = image_util::load_frame(&path) else {
                     continue;
                 };
-                PinContent::from_frame(frame)
+                let hash = crate::capture_history::hash_frame(&frame);
+                let estimated_bytes =
+                    window_bytes + f64::from(frame.width()) * f64::from(frame.height()) * 4.0;
+                restored_bytes += estimated_bytes;
+                (RestoreContent::Image { frame, hash }, estimated_bytes)
             }
             "text" => {
-                let Some(text) = entry.text.filter(|text| !text.is_empty()) else {
+                let Some(text) = entry.text.clone().filter(|text| !text.is_empty()) else {
                     continue;
                 };
-                PinContent::Text(text)
+                if !ready.is_empty() && restored_bytes + window_bytes > MAX_RESTORE_ESTIMATED_BYTES
+                {
+                    deferred.push(entry);
+                    continue;
+                }
+                restored_bytes += window_bytes;
+                (RestoreContent::Text(text), window_bytes)
             }
             _ => continue,
+        };
+        let (content, estimated_bytes) = content;
+        ready.push(PlannedPin {
+            entry,
+            content,
+            estimated_bytes,
+        });
+    }
+    RestorePlan { ready, deferred }
+}
+
+fn image_path(entry: &PersistedPin, directory: &Path) -> Option<PathBuf> {
+    entry
+        .image
+        .as_deref()
+        .and_then(|name| Path::new(name).file_name())
+        .map(|name| directory.join(name))
+}
+
+fn image_dimensions(path: &Path) -> Option<PhysicalSize> {
+    let reader = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?;
+    let (width, height) = reader.into_dimensions().ok()?;
+    Some(PhysicalSize::new(width, height))
+}
+
+fn apply_restore_plan(plan: RestorePlan, directory: &Path, started: Instant, cx: &mut App) {
+    for planned in plan.ready {
+        let PlannedPin {
+            entry,
+            content,
+            estimated_bytes,
+        } = planned;
+        let content = match content {
+            RestoreContent::Image { frame, hash } => PinContent::from_frame_with_hash(frame, hash),
+            RestoreContent::Text(text) => PinContent::Text(text),
         };
         let zoom = entry.zoom;
         let (width, height) = content.size(zoom);
@@ -77,11 +152,7 @@ pub(crate) fn restore(cx: &mut App) {
             display_id,
         );
         let existing_image = match &content {
-            PinContent::Image { .. } => entry
-                .image
-                .as_deref()
-                .and_then(|name| Path::new(name).file_name())
-                .map(|name| directory.join(name)),
+            PinContent::Image { .. } => image_path(&entry, directory),
             _ => None,
         };
         let id = open_pin_inner(
@@ -99,14 +170,22 @@ pub(crate) fn restore(cx: &mut App) {
             cx,
         );
         if let Some(id) = id {
-            restored += 1;
-            restored_bytes += estimated;
             set_export_padding(id, entry.export_padding);
+            log_debug!(
+                "pin",
+                "restored pin={id} estimated_bytes={estimated_bytes:.0}"
+            );
         }
     }
-    DEFERRED_PINS.with(|pins| *pins.borrow_mut() = deferred);
+    DEFERRED_PINS.with(|pins| *pins.borrow_mut() = plan.deferred);
+    RESTORE_IN_FLIGHT.with(|flag| flag.set(false));
     crate::pin::refresh_clipboard_signatures(cx);
     save_manifest();
+    log_debug!(
+        "pin",
+        "restore completed duration_ms={}",
+        started.elapsed().as_millis()
+    );
 }
 
 pub(crate) fn set_edit_state(id: u64, edit_state: PinEditState) {
@@ -420,6 +499,9 @@ pub(super) fn write_pin_image(path: &Path, frame: &RgbaFrame) -> bool {
 }
 
 pub(super) fn save_manifest() {
+    if RESTORE_IN_FLIGHT.with(Cell::get) {
+        return;
+    }
     let Some(directory) = crate::paths::pins_dir() else {
         return;
     };
@@ -475,4 +557,54 @@ pub(super) fn save_manifest() {
         "manifest write entries={count} duration_ms={}",
         started.elapsed().as_millis()
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::manifest::PersistedPin;
+    use super::{MAX_RESTORED_PINS, plan_restore};
+    use std::path::Path;
+
+    fn text_entry(id: u64, width: f32, height: f32) -> PersistedPin {
+        PersistedPin {
+            id,
+            kind: "text".to_owned(),
+            image: None,
+            text: Some(format!("pin-{id}")),
+            x: 0.0,
+            y: 0.0,
+            width,
+            height,
+            opacity: 1.0,
+            zoom: 1.0,
+            click_through: false,
+            shadow: false,
+            export_padding: 0,
+            display: None,
+        }
+    }
+
+    #[test]
+    fn restore_plan_defers_entries_over_the_memory_budget() {
+        let entries = vec![
+            text_entry(2, 10_000.0, 10_000.0),
+            text_entry(1, 10_000.0, 10_000.0),
+        ];
+        let plan = plan_restore(entries, Path::new(""));
+        assert_eq!(plan.ready.len(), 1);
+        assert_eq!(plan.deferred.len(), 1);
+        assert_eq!(plan.deferred[0].id, 1);
+    }
+
+    #[test]
+    fn restore_plan_caps_the_number_of_open_pins() {
+        let entries = (1..=MAX_RESTORED_PINS as u64 + 1)
+            .rev()
+            .map(|id| text_entry(id, 20.0, 20.0))
+            .collect();
+        let plan = plan_restore(entries, Path::new(""));
+        assert_eq!(plan.ready.len(), MAX_RESTORED_PINS);
+        assert_eq!(plan.deferred.len(), 1);
+        assert_eq!(plan.deferred[0].id, 1);
+    }
 }

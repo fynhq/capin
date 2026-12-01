@@ -21,6 +21,7 @@ pub(super) enum PinContent {
 }
 
 impl PinContent {
+    #[cfg(test)]
     pub(super) fn from_frame(frame: RgbaFrame) -> Self {
         let hash = crate::capture_history::hash_frame(&frame);
         Self::from_frame_with_hash(frame, hash)
