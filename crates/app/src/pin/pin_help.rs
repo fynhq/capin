@@ -208,13 +208,10 @@ impl PinHelpView {
 
     #[cfg(target_os = "windows")]
     fn update_drag(&mut self, window: &mut Window) {
-        if let Some(drag) = self.drag
-            && let Some((cursor_x, cursor_y)) = platform_window::cursor_screen_position()
-        {
-            let x = drag.origin.0 + cursor_x - drag.cursor.0;
-            let y = drag.origin.1 + cursor_y - drag.cursor.1;
-            let _ = platform_window::move_window_to(&*window, x, y);
-        }
+        crate::aux_window::update_window_drag(
+            self.drag.map(|drag| (drag.cursor, drag.origin)),
+            window,
+        );
     }
 }
 

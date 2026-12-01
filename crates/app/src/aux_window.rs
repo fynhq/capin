@@ -135,6 +135,17 @@ pub(crate) fn popup_options(
     }
 }
 
+#[cfg(target_os = "windows")]
+pub(crate) fn update_window_drag(drag: Option<((i32, i32), (i32, i32))>, window: &mut Window) {
+    if let Some((cursor, origin)) = drag
+        && let Some((cursor_x, cursor_y)) = platform_window::cursor_screen_position()
+    {
+        let x = origin.0 + cursor_x - cursor.0;
+        let y = origin.1 + cursor_y - cursor.1;
+        let _ = platform_window::move_window_to(&*window, x, y);
+    }
+}
+
 pub(crate) fn target_area(target: CaptureTarget) -> Option<(PhysicalRect, MonitorInfo)> {
     let monitors = platform_backend().monitors().ok()?;
     let (area, monitor_id) = match target {
