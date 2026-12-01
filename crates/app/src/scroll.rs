@@ -31,6 +31,7 @@ const SLOW_CAPTURE_INTERVAL: Duration = Duration::from_millis(700);
 const SLOW_CAPTURE_THRESHOLD: Duration = Duration::from_millis(200);
 const MAX_PENDING_FRAMES: usize = 1;
 const BACKLOG_WAIT: Duration = Duration::from_millis(50);
+const FINISH_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub(crate) fn supports_target(target: CaptureTarget) -> bool {
     matches!(target, CaptureTarget::Region(_))
@@ -162,7 +163,15 @@ impl StitchWorker {
     }
 
     fn finish(&self) {
-        let _ = self.commands.send(StitchCommand::Finish);
+        if self.commands.send(StitchCommand::Finish).is_err() {
+            push_event(
+                &self.events,
+                StitchEvent::Failed {
+                    message: "the stitch worker stopped".to_owned(),
+                    fatal: true,
+                },
+            );
+        }
     }
 
     fn drain(&self) -> Vec<StitchEvent> {
@@ -562,7 +571,7 @@ impl ScrollView {
                         }
                     })
                     .unwrap_or(Some(false));
-                if state.is_some() {
+                if state.is_some() || started.elapsed() >= FINISH_TIMEOUT {
                     break;
                 }
                 if !slow && started.elapsed() >= Duration::from_secs(5) {
