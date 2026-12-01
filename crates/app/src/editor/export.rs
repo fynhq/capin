@@ -1,6 +1,38 @@
 use std::time::Instant;
 
+use super::export_pipeline::{RenderMode, RenderedExport, RenderedOutput};
 use super::*;
+
+struct PreparedExport {
+    output: RgbaFrame,
+    bytes: Option<Vec<u8>>,
+    path: Option<std::path::PathBuf>,
+    hash: u64,
+    record_history: bool,
+    pin_shadow: Option<crate::capture_history::HistoryPinShadow>,
+    scale: f32,
+}
+
+struct PreparedPin {
+    document: AnnotationDocument,
+    export: Option<Vec<u8>>,
+    pin: RgbaFrame,
+    hash: u64,
+    pin_shadow: Option<crate::capture_history::HistoryPinShadow>,
+    scale: f32,
+    pin_padding: u32,
+    stored_effects: RegionEffects,
+    pin_shadow_always: bool,
+}
+
+struct PreparedPinUpdate {
+    document: AnnotationDocument,
+    pin: RgbaFrame,
+    scale: f32,
+    pin_padding: u32,
+    stored_effects: RegionEffects,
+    pin_shadow_always: bool,
+}
 
 fn refresh_failed(
     view: &mut EditorView,
@@ -186,104 +218,157 @@ impl EditorView {
 
     pub(crate) fn pin(&mut self, cx: &mut Context<Self>) {
         self.commit_text(cx);
+        if self.export_in_flight {
+            return;
+        }
         let inline_host = self.inline;
         let selection_bounds = self.full_selection_screen_bounds();
+        let image_size = self.image_size;
         let native_shadow = export_pipeline::pin_native_shadow(self);
-        let rendered = match export_pipeline::render_export(self, true) {
-            Ok(rendered) => rendered,
-            Err(error) => {
-                let language = settings_state::get().language;
-                self.show_status(
-                    format!("{}{}", t(language, "editor.export_failed"), error),
-                    cx,
-                );
-                cx.notify();
-                return;
-            }
-        };
-        let RenderedExport {
-            document,
-            output: export,
-            pin_output,
-            hash,
-            record_history,
-            pin_shadow,
-            scale,
-            pin_padding,
-            stored_effects,
-            pin_shadow_always,
-        } = rendered;
-        let Some(output) = pin_output else {
-            return;
-        };
-        let export_padding = if self.effects.shadow { 0 } else { pin_padding };
-        let placement = pin_placement(
-            inline_host,
-            selection_bounds,
-            self.image_size,
-            output.width(),
-            output.height(),
-        );
-        let monitor = inline_host
-            .and_then(|inline| inline.capture)
-            .map(|capture| capture.region.monitor)
-            .or_else(|| {
-                inline_host
-                    .and_then(|inline| inline.display)
-                    .map(|display| MonitorId::from_raw(u64::from(display)))
-            });
-        if inline_host.is_some() {
-            self.release_images(cx);
-        }
-        let handles = cx.windows();
-        let edit_state = crate::pin::PinEditState::new(
-            self.frame.clone(),
-            document,
-            stored_effects,
-            pin_shadow_always,
-            pin_padding,
-            scale,
-        );
-        cx.defer(move |cx| {
-            if inline_host.is_some() {
-                crate::windows::close_capture_auxiliary(cx, handles);
-            }
-            if record_history && let Ok(bytes) = image_util::encode_png(&export) {
-                crate::capture_history::record_png_bytes(
-                    &bytes,
+        let shadow = self.effects.shadow;
+        let edit_frame = self.frame.clone();
+        let language = settings_state::get().language;
+        let started = Instant::now();
+        let inputs = export_pipeline::export_inputs(self);
+        self.export_in_flight = true;
+        cx.spawn(async move |this, cx| {
+            let prepared = cx
+                .background_executor()
+                .spawn(async move {
+                    let rendered = export_pipeline::render_inputs(inputs, RenderMode::Both)
+                        .map_err(|error| error.to_string())?;
+                    let RenderedExport {
+                        document,
+                        output,
+                        hash,
+                        record_history,
+                        pin_shadow,
+                        scale,
+                        pin_padding,
+                        stored_effects,
+                        pin_shadow_always,
+                    } = rendered;
+                    let (export, pin) = match output {
+                        RenderedOutput::Both { export, pin } => (export, pin),
+                        _ => return Err("unexpected pin render output".to_owned()),
+                    };
+                    let bytes = if record_history {
+                        image_util::encode_png(&export).ok()
+                    } else {
+                        None
+                    };
+                    Ok::<_, String>(PreparedPin {
+                        document,
+                        export: bytes,
+                        pin,
+                        hash: hash.ok_or_else(|| "missing pin hash".to_owned())?,
+                        pin_shadow,
+                        scale,
+                        pin_padding,
+                        stored_effects,
+                        pin_shadow_always,
+                    })
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.export_in_flight = false;
+                let prepared = match prepared {
+                    Ok(prepared) => prepared,
+                    Err(error) => {
+                        this.show_status(
+                            format!("{}{}", t(language, "editor.export_failed"), error),
+                            cx,
+                        );
+                        cx.notify();
+                        return;
+                    }
+                };
+                let PreparedPin {
+                    document,
+                    export,
+                    pin,
                     hash,
                     pin_shadow,
-                    Some(scale),
-                    native_shadow,
+                    scale,
+                    pin_padding,
+                    stored_effects,
+                    pin_shadow_always,
+                } = prepared;
+                let export_padding = if shadow { 0 } else { pin_padding };
+                let placement = pin_placement(
+                    inline_host,
+                    selection_bounds,
+                    image_size,
+                    pin.width(),
+                    pin.height(),
                 );
-            }
-            let id = if let Some((bounds, zoom)) = placement {
-                crate::pin::open_frame_at_with_hash(
-                    output,
-                    bounds,
-                    zoom,
-                    hash,
-                    monitor,
-                    native_shadow,
-                    cx,
-                )
-            } else {
-                crate::pin::open_frame_with_hash(output, hash, native_shadow, cx)
-            };
-            if let Some(id) = id {
-                crate::pin::set_edit_state(id, edit_state);
-                crate::pin::set_export_padding(id, export_padding);
-            }
-        });
-        log_info!("editor", "pin requested");
-        cx.notify();
+                let monitor = inline_host
+                    .and_then(|inline| inline.capture)
+                    .map(|capture| capture.region.monitor)
+                    .or_else(|| {
+                        inline_host
+                            .and_then(|inline| inline.display)
+                            .map(|display| MonitorId::from_raw(u64::from(display)))
+                    });
+                if inline_host.is_some() {
+                    this.release_images(cx);
+                }
+                let handles = cx.windows();
+                let edit_state = crate::pin::PinEditState::new(
+                    edit_frame,
+                    document,
+                    stored_effects,
+                    pin_shadow_always,
+                    pin_padding,
+                    scale,
+                );
+                cx.defer(move |cx| {
+                    if inline_host.is_some() {
+                        crate::windows::close_capture_auxiliary(cx, handles);
+                    }
+                    if let Some(bytes) = export {
+                        crate::capture_history::record_png_bytes(
+                            &bytes,
+                            hash,
+                            pin_shadow,
+                            Some(scale),
+                            native_shadow,
+                        );
+                    }
+                    let id = if let Some((bounds, zoom)) = placement {
+                        crate::pin::open_frame_at_with_hash(
+                            pin,
+                            bounds,
+                            zoom,
+                            hash,
+                            monitor,
+                            native_shadow,
+                            cx,
+                        )
+                    } else {
+                        crate::pin::open_frame_with_hash(pin, hash, native_shadow, cx)
+                    };
+                    if let Some(id) = id {
+                        crate::pin::set_edit_state(id, edit_state);
+                        crate::pin::set_export_padding(id, export_padding);
+                    }
+                });
+                log_info!(
+                    "editor",
+                    "pin requested duration_ms={}",
+                    started.elapsed().as_millis()
+                );
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(super) fn export(&mut self, action: ExportAction, cx: &mut Context<Self>) {
         self.commit_text(cx);
         let copy = matches!(action, ExportAction::Copy);
         if !copy && self.pin_target.is_some() {
-            self.export_pin_update(cx);
+            export_pin_update(self, cx);
             return;
         }
         if self.export_in_flight {
@@ -298,31 +383,53 @@ impl EditorView {
             let rendered = cx
                 .background_executor()
                 .spawn(async move {
-                    let rendered = export_pipeline::render_inputs(&inputs, false)
+                    let rendered = export_pipeline::render_inputs(inputs, RenderMode::Standard)
                         .map_err(|error| error.to_string())?;
-                    if copy {
-                        let bytes = image_util::encode_png(&rendered.output)
+                    let RenderedExport {
+                        output,
+                        hash,
+                        record_history,
+                        pin_shadow,
+                        scale,
+                        ..
+                    } = rendered;
+                    let output = match output {
+                        RenderedOutput::Standard(output) => output,
+                        _ => return Err("unexpected standard render output".to_owned()),
+                    };
+                    let hash = hash.ok_or_else(|| "missing export hash".to_owned())?;
+                    let (bytes, path) = if copy {
+                        let bytes = image_util::encode_png(&output)
                             .map_err(|error| error.to_string())?;
-                        Ok::<_, String>((rendered, Some(bytes), None))
+                        (Some(bytes), None)
                     } else {
-                        let path = crate::storage::save_png(&rendered.output)
+                        let path = crate::storage::save_png(&output)
                             .map_err(|error| error.to_string())?;
-                        Ok((rendered, None, Some(path)))
-                    }
+                        (None, Some(path))
+                    };
+                    Ok::<_, String>(PreparedExport {
+                        output,
+                        bytes,
+                        path,
+                        hash,
+                        record_history,
+                        pin_shadow,
+                        scale,
+                    })
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.export_in_flight = false;
                 let (copy_ok, save_ok, message) = match rendered {
-                    Ok((rendered, bytes, path)) => {
-                        let RenderedExport {
-                            output,
-                            hash,
-                            record_history,
-                            pin_shadow,
-                            scale,
-                            ..
-                        } = rendered;
+                    Ok(PreparedExport {
+                        output,
+                        bytes,
+                        path,
+                        hash,
+                        record_history,
+                        pin_shadow,
+                        scale,
+                    }) => {
                         if let Some(bytes) = bytes {
                             if record_history {
                                 crate::capture_history::record_png_bytes(
@@ -381,62 +488,99 @@ impl EditorView {
         })
         .detach();
     }
+}
 
-    fn export_pin_update(&mut self, cx: &mut Context<Self>) {
-        let started = Instant::now();
-        let language = settings_state::get().language;
-        let mut messages = Vec::new();
-        let mut pin_ok = false;
-        match export_pipeline::render_export(self, true) {
-            Ok(RenderedExport {
-                document,
-                output,
-                pin_output,
-                scale,
-                pin_padding,
-                stored_effects,
-                pin_shadow_always,
-                ..
-            }) => {
-                if let Some(pin_id) = self.pin_target {
+fn export_pin_update(view: &mut EditorView, cx: &mut Context<EditorView>) {
+    if view.export_in_flight {
+        return;
+    }
+    let started = Instant::now();
+    let language = settings_state::get().language;
+    let Some(pin_id) = view.pin_target else {
+        view.show_status(t(language, "editor.pin_missing").to_owned(), cx);
+        return;
+    };
+    let shadow = view.effects.shadow;
+    let edit_frame = view.frame.clone();
+    let inputs = export_pipeline::export_inputs(view);
+    view.export_in_flight = true;
+    cx.spawn(async move |this, cx| {
+        let prepared = cx
+            .background_executor()
+            .spawn(async move {
+                let rendered = export_pipeline::render_inputs(inputs, RenderMode::PinOnly)
+                    .map_err(|error| error.to_string())?;
+                let RenderedExport {
+                    document,
+                    output,
+                    scale,
+                    pin_padding,
+                    stored_effects,
+                    pin_shadow_always,
+                    ..
+                } = rendered;
+                let pin = match output {
+                    RenderedOutput::Pin(pin) => pin,
+                    _ => return Err("unexpected pin render output".to_owned()),
+                };
+                Ok::<_, String>(PreparedPinUpdate {
+                    document,
+                    pin,
+                    scale,
+                    pin_padding,
+                    stored_effects,
+                    pin_shadow_always,
+                })
+            })
+            .await;
+        let _ = this.update(cx, |this, cx| {
+            this.export_in_flight = false;
+            let (pin_ok, message) = match prepared {
+                Ok(PreparedPinUpdate {
+                    document,
+                    pin,
+                    scale,
+                    pin_padding,
+                    stored_effects,
+                    pin_shadow_always,
+                }) => {
                     let edit_state = crate::pin::PinEditState::new(
-                        self.frame.clone(),
+                        edit_frame,
                         document,
                         stored_effects,
                         pin_shadow_always,
                         pin_padding,
                         scale,
                     );
-                    let pin_image = pin_output.unwrap_or(output);
-                    if crate::pin::replace_image_with_edit_state(pin_id, pin_image, edit_state, cx)
-                    {
-                        let export_padding = if self.effects.shadow { 0 } else { pin_padding };
+                    if crate::pin::replace_image_with_edit_state(pin_id, pin, edit_state, cx) {
+                        let export_padding = if shadow { 0 } else { pin_padding };
                         crate::pin::set_export_padding(pin_id, export_padding);
-                        pin_ok = true;
-                        messages.push(t(language, "editor.pin_updated").to_owned());
+                        (true, t(language, "editor.pin_updated").to_owned())
                     } else {
-                        messages.push(t(language, "editor.pin_missing").to_owned());
+                        (false, t(language, "editor.pin_missing").to_owned())
                     }
                 }
+                Err(error) => (
+                    false,
+                    format!("{}{}", t(language, "editor.export_failed"), error),
+                ),
+            };
+            this.show_status(message, cx);
+            log_info!(
+                "editor",
+                "export finished: action=PinUpdate duration_ms={} pin_ok={pin_ok}",
+                started.elapsed().as_millis()
+            );
+            if pin_ok && this.inline.is_some() {
+                this.release_images(cx);
+                let handles = cx.windows();
+                cx.defer(move |cx| crate::windows::close_capture_auxiliary(cx, handles));
+            } else {
+                cx.notify();
             }
-            Err(error) => {
-                messages.push(format!("{}{}", t(language, "editor.export_failed"), error))
-            }
-        }
-        self.show_status(messages.join(" · "), cx);
-        log_info!(
-            "editor",
-            "export finished: action=PinUpdate duration_ms={} pin_ok={pin_ok}",
-            started.elapsed().as_millis()
-        );
-        if pin_ok && self.inline.is_some() {
-            self.release_images(cx);
-            let handles = cx.windows();
-            cx.defer(move |cx| crate::windows::close_capture_auxiliary(cx, handles));
-        } else {
-            cx.notify();
-        }
-    }
+        });
+    })
+    .detach();
 }
 
 pub(super) fn start_scroll_capture(view: &mut EditorView, cx: &mut Context<EditorView>) {
@@ -461,10 +605,15 @@ pub(super) fn start_recording(view: &mut EditorView, cx: &mut Context<EditorView
     let Some(capture) = view.inline.and_then(|inline| inline.capture) else {
         return;
     };
+    if crate::record::has_active() {
+        let language = settings_state::get().language;
+        view.show_status(t(language, "record.already_active").to_owned(), cx);
+        return;
+    }
     view.commit_text(cx);
     let handles = cx.windows();
     cx.defer(move |cx| {
         crate::windows::close_capture_auxiliary(cx, handles);
-        crate::record::start(capture.target, cx);
+        let _ = crate::record::start(capture.target, cx);
     });
 }

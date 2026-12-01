@@ -315,7 +315,7 @@ impl EditorView {
                     .border_color(self.chrome.border)
                     .hover(|style| style.opacity(0.85))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.apply_color((hue_color << 8) | 0xFF);
+                        super::options::persist(this.state.apply_color((hue_color << 8) | 0xFF));
                         this.toolbar.custom_color_buffer = format!("{hue_color:06x}");
                         this.toolbar.custom_color_fresh = false;
                         this.status = None;

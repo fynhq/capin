@@ -3,8 +3,10 @@ use std::ops::Range;
 use core_annotate::{AnnotationDocument, AnnotationStyle, Shape, TextAlignment};
 use core_types::{PhysicalPoint, PhysicalRect, PhysicalSize};
 
+mod options;
 mod ui_state;
 
+pub(crate) use options::{EditorOptions, EditorPreference};
 pub(crate) use ui_state::{RegionAdjuster, ToolbarState};
 
 use crate::effects::RegionEffects;
@@ -357,38 +359,41 @@ pub(crate) struct EditorState {
 impl EditorState {
     #[cfg(test)]
     pub(crate) fn for_test(document: AnnotationDocument, image_size: PhysicalSize) -> Self {
-        Self::base(document, image_size)
+        Self::with_options(document, image_size, EditorOptions::default())
     }
 
-    pub(crate) fn base(document: AnnotationDocument, image_size: PhysicalSize) -> Self {
+    pub(crate) fn with_options(
+        document: AnnotationDocument,
+        image_size: PhysicalSize,
+        options: EditorOptions,
+    ) -> Self {
         Self {
             document,
             image_size,
             tool: Tool::Select,
-            style: AnnotationStyle::default(),
-            font_size: 20.0,
-            arrow_start: false,
-            arrow_end: true,
-            arrow_polyline: false,
-            text_background: false,
-            text_outline: false,
-            text_alignment: TextAlignment::Left,
+            style: options.style(),
+            font_size: options.font_size,
+            arrow_start: options.arrow_start,
+            arrow_end: options.arrow_end,
+            arrow_polyline: options.arrow_polyline,
+            text_background: options.text_background,
+            text_outline: options.text_outline,
+            text_alignment: options.text_alignment,
             ui_scale: 1.0,
-            corner_radius: 0.0,
-            highlighter_radius: 0.0,
-            number_size: 32,
-            spotlight_radius: 0.0,
-            rect_stroke_width: 3.0,
-            arrow_stroke_width: 3.0,
-            blur_radius: 16,
-            rect_filled: false,
-            ellipse_filled: false,
-            shape_ellipse: false,
-            spotlight_intensity: 40,
-            active_color_tool: AnnotationColorTool::Rect,
-            palette: [settings_state::DEFAULT_ANNOTATION_COLOR;
-                settings_state::ANNOTATION_COLOR_TOOL_COUNT],
-            uniform_color: true,
+            corner_radius: options.corner_radius,
+            highlighter_radius: options.highlighter_radius,
+            number_size: options.number_size,
+            spotlight_radius: options.spotlight_radius,
+            rect_stroke_width: options.rect_stroke_width,
+            arrow_stroke_width: options.arrow_stroke_width,
+            blur_radius: options.blur_radius,
+            rect_filled: options.rect_filled,
+            ellipse_filled: options.ellipse_filled,
+            shape_ellipse: options.shape_ellipse,
+            spotlight_intensity: options.spotlight_intensity,
+            active_color_tool: options.active_color_tool,
+            palette: options.palette,
+            uniform_color: options.uniform_color,
             draft: None,
             move_draft: None,
             resize_draft: None,
@@ -535,101 +540,100 @@ impl EditorState {
         self.toolbar.custom_color_fresh = false;
     }
 
-    pub(crate) fn apply_stroke_width(&mut self, width: f32) {
+    pub(crate) fn apply_stroke_width(&mut self, width: f32) -> Option<EditorPreference> {
         self.update_style(|style| style.stroke_width = width);
         match self.config_tool() {
             Some(Tool::Rect) => {
                 self.rect_stroke_width = width;
-                settings_state::update(|settings| settings.annotation_rect_stroke_width = width);
+                Some(EditorPreference::RectStrokeWidth(width))
             }
             Some(Tool::Arrow) => {
                 self.arrow_stroke_width = width;
-                settings_state::update(|settings| settings.annotation_arrow_stroke_width = width);
+                Some(EditorPreference::ArrowStrokeWidth(width))
             }
-            _ => {}
+            _ => None,
         }
     }
 
-    pub(crate) fn apply_font_size(&mut self, size: f32) {
+    pub(crate) fn apply_font_size(&mut self, size: f32) -> Option<EditorPreference> {
         self.font_size = size;
         self.update_style(|style| style.font_size = size);
         if let Some(edit) = &mut self.text_edit {
             edit.style.font_size = size;
         }
-        settings_state::update(|settings| settings.annotation_font_size = size);
+        Some(EditorPreference::FontSize(size))
     }
 
-    pub(crate) fn apply_text_background(&mut self, enabled: bool) {
+    pub(crate) fn apply_text_background(&mut self, enabled: bool) -> Option<EditorPreference> {
         self.text_background = enabled;
         self.update_style(|style| style.text_background = enabled);
         if let Some(edit) = &mut self.text_edit {
             edit.style.text_background = enabled;
         }
-        settings_state::update(|settings| settings.annotation_text_background = enabled);
+        Some(EditorPreference::TextBackground(enabled))
     }
 
-    pub(crate) fn apply_text_outline(&mut self, enabled: bool) {
+    pub(crate) fn apply_text_outline(&mut self, enabled: bool) -> Option<EditorPreference> {
         self.text_outline = enabled;
         self.update_style(|style| style.text_outline = enabled);
         if let Some(edit) = &mut self.text_edit {
             edit.style.text_outline = enabled;
         }
-        settings_state::update(|settings| settings.annotation_text_outline = enabled);
+        Some(EditorPreference::TextOutline(enabled))
     }
 
-    pub(crate) fn apply_text_alignment(&mut self, alignment: TextAlignment) {
+    pub(crate) fn apply_text_alignment(
+        &mut self,
+        alignment: TextAlignment,
+    ) -> Option<EditorPreference> {
         self.text_alignment = alignment;
         self.update_style(|style| style.text_alignment = alignment);
         if let Some(edit) = &mut self.text_edit {
             edit.style.text_alignment = alignment;
         }
-        settings_state::update(|settings| settings.annotation_text_alignment = alignment);
+        Some(EditorPreference::TextAlignment(alignment))
     }
 
-    pub(crate) fn apply_arrow_heads(&mut self, start: bool, end: bool) {
+    pub(crate) fn apply_arrow_heads(&mut self, start: bool, end: bool) -> Option<EditorPreference> {
         self.arrow_start = start;
         self.arrow_end = end;
         self.update_style(|style| {
             style.arrow_start = start;
             style.arrow_end = end;
         });
-        settings_state::update(|settings| {
-            settings.annotation_arrow_start = start;
-            settings.annotation_arrow_end = end;
-        });
+        Some(EditorPreference::ArrowHeads { start, end })
     }
 
-    pub(crate) fn apply_arrow_polyline(&mut self, polyline: bool) {
+    pub(crate) fn apply_arrow_polyline(&mut self, polyline: bool) -> Option<EditorPreference> {
         self.arrow_polyline = polyline;
         self.polyline_draft = None;
-        settings_state::update(|settings| settings.annotation_arrow_polyline = polyline);
+        Some(EditorPreference::ArrowPolyline(polyline))
     }
 
-    pub(crate) fn apply_corner_radius(&mut self, radius: f32) {
+    pub(crate) fn apply_corner_radius(&mut self, radius: f32) -> Option<EditorPreference> {
         self.corner_radius = radius;
         let applied = radius * self.ui_scale;
         self.update_style(|style| style.corner_radius = applied);
-        settings_state::update(|settings| settings.annotation_corner_radius = radius);
+        Some(EditorPreference::CornerRadius(radius))
     }
 
-    pub(crate) fn apply_highlighter_radius(&mut self, radius: f32) {
+    pub(crate) fn apply_highlighter_radius(&mut self, radius: f32) -> Option<EditorPreference> {
         self.highlighter_radius = radius;
         let applied = radius * self.ui_scale;
         self.update_style(|style| style.highlighter_radius = applied);
-        settings_state::update(|settings| settings.annotation_highlighter_radius = radius);
+        Some(EditorPreference::HighlighterRadius(radius))
     }
 
-    pub(crate) fn apply_number_size(&mut self, size: u32) {
+    pub(crate) fn apply_number_size(&mut self, size: u32) -> Option<EditorPreference> {
         self.number_size = size;
-        settings_state::update(|settings| settings.annotation_number_size = size);
         let Some(id) = self.document.selected() else {
-            return;
+            return Some(EditorPreference::NumberSize(size));
         };
         let Some(annotation) = self.document.object(id).cloned() else {
-            return;
+            return Some(EditorPreference::NumberSize(size));
         };
         let Shape::Number { bounds, value } = annotation.shape else {
-            return;
+            return Some(EditorPreference::NumberSize(size));
         };
         let side = ((size as f32 * self.ui_scale).round() as u32).max(8);
         let centre_x = bounds.origin.x + bounds.size.width as i32 / 2;
@@ -643,53 +647,53 @@ impl EditorState {
             value,
         };
         self.edit_document(|document| document.update_shape(id, shape, annotation.style));
+        Some(EditorPreference::NumberSize(size))
     }
 
-    pub(crate) fn apply_spotlight_radius(&mut self, radius: f32) {
+    pub(crate) fn apply_spotlight_radius(&mut self, radius: f32) -> Option<EditorPreference> {
         self.spotlight_radius = radius;
         let applied = radius * self.ui_scale;
         self.update_style(|style| style.spotlight_radius = applied);
-        settings_state::update(|settings| settings.annotation_spotlight_radius = radius);
+        Some(EditorPreference::SpotlightRadius(radius))
     }
 
-    pub(crate) fn apply_blur_radius(&mut self, radius: u32) {
+    pub(crate) fn apply_blur_radius(&mut self, radius: u32) -> Option<EditorPreference> {
         self.blur_radius = radius;
         self.update_style(|style| style.blur_radius = radius);
-        settings_state::update(|settings| settings.annotation_blur_radius = radius);
+        Some(EditorPreference::BlurRadius(radius))
     }
 
-    pub(crate) fn apply_fill(&mut self, filled: bool) {
-        let Some(tool) = self.config_tool() else {
-            return;
-        };
-        match tool {
+    pub(crate) fn apply_fill(&mut self, filled: bool) -> Option<EditorPreference> {
+        let tool = self.config_tool()?;
+        let ellipse = match tool {
             Tool::Rect => {
-                if self.config_shape_ellipse() {
+                let ellipse = self.config_shape_ellipse();
+                if ellipse {
                     self.ellipse_filled = filled;
-                    settings_state::update(|settings| settings.annotation_ellipse_filled = filled);
                 } else {
                     self.rect_filled = filled;
-                    settings_state::update(|settings| settings.annotation_rect_filled = filled);
                 }
+                ellipse
             }
-            _ => return,
-        }
+            _ => return None,
+        };
         self.update_style(|style| style.filled = filled);
+        Some(EditorPreference::Fill { ellipse, filled })
     }
 
-    pub(crate) fn apply_shape_ellipse(&mut self, ellipse: bool) {
+    pub(crate) fn apply_shape_ellipse(&mut self, ellipse: bool) -> Option<EditorPreference> {
         self.shape_ellipse = ellipse;
-        settings_state::update(|settings| settings.annotation_rect_ellipse = ellipse);
+        Some(EditorPreference::ShapeEllipse(ellipse))
     }
 
-    pub(crate) fn apply_spotlight_intensity(&mut self, intensity: u8) {
+    pub(crate) fn apply_spotlight_intensity(&mut self, intensity: u8) -> Option<EditorPreference> {
         let intensity = intensity.min(100);
         self.spotlight_intensity = intensity;
         self.update_style(|style| style.spotlight_intensity = intensity);
-        settings_state::update(|settings| settings.annotation_spotlight_intensity = intensity);
+        Some(EditorPreference::SpotlightIntensity(intensity))
     }
 
-    pub(crate) fn apply_color(&mut self, color: u32) {
+    pub(crate) fn apply_color(&mut self, color: u32) -> Option<EditorPreference> {
         let tool = self.palette_color_tool();
         let alpha = self
             .document
@@ -722,7 +726,7 @@ impl EditorState {
             self.style = style;
         }
 
-        settings_state::update(|settings| settings.apply_annotation_color(tool, color));
+        Some(EditorPreference::Color { tool, color })
     }
 
     pub(crate) fn update_style(&mut self, update: impl FnOnce(&mut AnnotationStyle)) {

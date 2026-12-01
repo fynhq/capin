@@ -14,10 +14,10 @@ use platform_window::{
 
 use crate::chrome_theme::ChromeTheme;
 use crate::editor_state::{
-    BAND_HALF, CropDraft, Draft, EditorSnapshot, EditorState, FullCanvas, HANDLE_HIT, HistoryStep,
-    MoveDraft, PolylineDraft, REGION_HANDLE_SIZE, ResizeDraft, ResizeHandle, SELECTION_HANDLE_HALF,
-    TextEdit, annotation_handle_at, distance, finalize_shape, fit_ui_scale, handle_points,
-    normalized_rect,
+    BAND_HALF, CropDraft, Draft, EditorOptions, EditorSnapshot, EditorState, FullCanvas,
+    HANDLE_HIT, HistoryStep, MoveDraft, PolylineDraft, REGION_HANDLE_SIZE, ResizeDraft,
+    ResizeHandle, SELECTION_HANDLE_HALF, TextEdit, annotation_handle_at, distance, finalize_shape,
+    fit_ui_scale, handle_points, normalized_rect,
 };
 use crate::effects::RegionEffects;
 use crate::logging::{log_error, log_info};
@@ -25,7 +25,7 @@ use crate::selection_geometry::{
     ResizeHandle as RegionHandle, corner_handle_offset, edge_resize_handle, handle_positions,
     region_handle_cursor, resize_rect,
 };
-use crate::settings_state::{AnnotationColorTool, DoubleClickAction};
+use crate::settings_state::DoubleClickAction;
 use crate::ui::tooltip_view;
 use crate::{i18n::t, icons, image_util, settings_state};
 
@@ -76,6 +76,7 @@ mod blur_cache;
 mod canvas;
 mod export;
 mod export_pipeline;
+mod options;
 mod panels;
 mod render;
 mod render_handlers;
@@ -222,19 +223,6 @@ pub(crate) struct FullCanvasInit {
 enum ExportAction {
     Copy,
     Save,
-}
-
-struct RenderedExport {
-    document: AnnotationDocument,
-    output: RgbaFrame,
-    pin_output: Option<RgbaFrame>,
-    hash: u64,
-    record_history: bool,
-    pin_shadow: Option<crate::capture_history::HistoryPinShadow>,
-    scale: f32,
-    pin_padding: u32,
-    stored_effects: RegionEffects,
-    pin_shadow_always: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -456,27 +444,7 @@ impl EditorView {
     ) -> Self {
         let accent_hex =
             system_accent_hex().unwrap_or_else(|| crate::theme::fallback_accent(false));
-        let settings = settings_state::get();
-        let active_color_tool = AnnotationColorTool::Rect;
-        let style_color = settings.annotation_color_for(active_color_tool);
-        let font_size = settings.annotation_font_size;
-        let arrow_start = settings.annotation_arrow_start;
-        let arrow_end = settings.annotation_arrow_end;
-        let arrow_polyline = settings.annotation_arrow_polyline;
-        let text_background = settings.annotation_text_background;
-        let text_outline = settings.annotation_text_outline;
-        let text_alignment = settings.annotation_text_alignment;
-        let corner_radius = settings.annotation_corner_radius;
-        let highlighter_radius = settings.annotation_highlighter_radius;
-        let number_size = settings.annotation_number_size;
-        let spotlight_radius = settings.annotation_spotlight_radius;
-        let rect_stroke_width = settings.annotation_rect_stroke_width;
-        let arrow_stroke_width = settings.annotation_arrow_stroke_width;
-        let blur_radius = settings.annotation_blur_radius;
-        let rect_filled = settings.annotation_rect_filled;
-        let ellipse_filled = settings.annotation_ellipse_filled;
-        let shape_ellipse = settings.annotation_rect_ellipse;
-        let spotlight_intensity = settings.annotation_spotlight_intensity;
+        let options = EditorOptions::from_settings(&settings_state::get());
         cx.on_release(|this, cx| {
             if this.images_released {
                 return;
@@ -486,48 +454,8 @@ impl EditorView {
             this.blur_cache.drop_images_now(cx);
         })
         .detach();
-        let mut state = EditorState::base(AnnotationDocument::new(image_size), image_size);
-        state.style = AnnotationStyle {
-            color: style_color,
-            stroke_width: rect_stroke_width,
-            font_size,
-            corner_radius,
-            highlighter_radius,
-            blur_radius,
-            filled: false,
-            arrow_start,
-            arrow_end,
-            text_background,
-            text_outline,
-            text_alignment,
-            spotlight_intensity,
-            spotlight_radius,
-        };
-        state.font_size = font_size;
-        state.arrow_start = arrow_start;
-        state.arrow_end = arrow_end;
-        state.arrow_polyline = arrow_polyline;
-        state.text_background = text_background;
-        state.text_outline = text_outline;
-        state.text_alignment = text_alignment;
-        state.corner_radius = corner_radius;
-        state.highlighter_radius = highlighter_radius;
-        state.number_size = number_size;
-        state.spotlight_radius = spotlight_radius;
-        state.rect_stroke_width = rect_stroke_width;
-        state.arrow_stroke_width = arrow_stroke_width;
-        state.blur_radius = blur_radius;
-        state.rect_filled = rect_filled;
-        state.ellipse_filled = ellipse_filled;
-        state.shape_ellipse = shape_ellipse;
-        state.spotlight_intensity = spotlight_intensity;
-        state.active_color_tool = active_color_tool;
-        state.palette = if settings.annotation_uniform_color {
-            [settings.annotation_color; crate::settings_state::ANNOTATION_COLOR_TOOL_COUNT]
-        } else {
-            settings.annotation_colors
-        };
-        state.uniform_color = settings.annotation_uniform_color;
+        let state =
+            EditorState::with_options(AnnotationDocument::new(image_size), image_size, options);
         Self {
             image,
             blur_cache: BlurCache::default(),

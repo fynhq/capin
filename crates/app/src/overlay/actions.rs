@@ -150,19 +150,6 @@ impl OverlayView {
         self.session.window_is_fully_visible(id)
     }
 
-    fn selected_output(&self) -> Result<RgbaFrame, String> {
-        let selected = self
-            .selected
-            .as_ref()
-            .ok_or_else(|| "no selection".to_owned())?;
-        let frame = self.capture_selected_raw()?;
-        if matches!(selected.target, CaptureTarget::Window(_)) {
-            Ok(frame)
-        } else {
-            Ok(self.effects.apply(frame, self.effective_scale()))
-        }
-    }
-
     pub(super) fn open_editor_for_selected(
         &mut self,
         tool: Tool,
@@ -337,105 +324,143 @@ impl OverlayView {
 
     pub(super) fn copy_selected(&mut self, cx: &mut Context<Self>) {
         self.commit_edit(cx);
-        let output = match self.selected_output() {
-            Ok(output) => output,
+        if self.export_in_flight {
+            return;
+        }
+        let Some(selected) = self.selected.clone() else {
+            return;
+        };
+        let raw = match self.capture_selected_raw() {
+            Ok(frame) => frame,
             Err(error) => {
                 self.set_copy_failed(error, cx);
                 return;
             }
         };
-        let hash = crate::capture_history::hash_frame(&output);
+        let effects =
+            (!matches!(selected.target, CaptureTarget::Window(_))).then_some(self.effects);
+        let scale = self.effective_scale();
         let pin_shadow = history_pin_shadow(self);
-        match image_util::encode_png(&output) {
-            Ok(bytes) => {
-                log_info!("overlay", "selection copied to clipboard");
-                crate::capture_history::record_png_bytes(
-                    &bytes,
-                    hash,
-                    pin_shadow,
-                    Some(self.effective_scale()),
-                    false,
-                );
-                image_util::copy_png_bytes(bytes, &output, cx);
-                self.close_overlays(cx);
-            }
-            Err(error) => self.set_copy_failed(error.to_string(), cx),
-        }
+        self.export_in_flight = true;
+        cx.spawn(async move |this, cx| {
+            let prepared = cx
+                .background_executor()
+                .spawn(async move {
+                    let output = match effects {
+                        Some(effects) => effects.apply(raw, scale),
+                        None => raw,
+                    };
+                    let hash = crate::capture_history::hash_frame(&output);
+                    let bytes =
+                        image_util::encode_png(&output).map_err(|error| error.to_string())?;
+                    Ok::<_, String>((output, bytes, hash))
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.export_in_flight = false;
+                match prepared {
+                    Ok((output, bytes, hash)) => {
+                        crate::capture_history::record_png_bytes(
+                            &bytes,
+                            hash,
+                            pin_shadow,
+                            Some(scale),
+                            false,
+                        );
+                        image_util::copy_png_bytes(bytes, &output, cx);
+                        log_info!("overlay", "selection copied to clipboard");
+                        this.close_overlays(cx);
+                    }
+                    Err(error) => this.set_copy_failed(error, cx),
+                }
+            });
+        })
+        .detach();
     }
 
     pub(super) fn save_selected(&mut self, cx: &mut Context<Self>) {
         self.commit_edit(cx);
-        let output = match self.selected_output() {
-            Ok(output) => output,
+        if self.export_in_flight {
+            return;
+        }
+        let Some(selected) = self.selected.clone() else {
+            return;
+        };
+        let raw = match self.capture_selected_raw() {
+            Ok(frame) => frame,
             Err(error) => {
                 self.set_save_failed(error, cx);
                 return;
             }
         };
-        let hash = crate::capture_history::hash_frame(&output);
+        let effects =
+            (!matches!(selected.target, CaptureTarget::Window(_))).then_some(self.effects);
+        let scale = self.effective_scale();
         let pin_shadow = history_pin_shadow(self);
-        match crate::storage::save_png(&output) {
-            Ok(path) => {
-                log_info!("overlay", "selection saved");
-                crate::capture_history::record_png_file(
-                    &path,
-                    hash,
-                    pin_shadow,
-                    Some(self.effective_scale()),
-                    false,
-                );
-                self.close_overlays(cx);
-            }
-            Err(error) => self.set_save_failed(error.to_string(), cx),
-        }
+        self.export_in_flight = true;
+        cx.spawn(async move |this, cx| {
+            let prepared = cx
+                .background_executor()
+                .spawn(async move {
+                    let output = match effects {
+                        Some(effects) => effects.apply(raw, scale),
+                        None => raw,
+                    };
+                    let hash = crate::capture_history::hash_frame(&output);
+                    let path =
+                        crate::storage::save_png(&output).map_err(|error| error.to_string())?;
+                    Ok::<_, String>((path, hash))
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.export_in_flight = false;
+                match prepared {
+                    Ok((path, hash)) => {
+                        crate::capture_history::record_png_file(
+                            &path,
+                            hash,
+                            pin_shadow,
+                            Some(scale),
+                            false,
+                        );
+                        log_info!("overlay", "selection saved");
+                        this.close_overlays(cx);
+                    }
+                    Err(error) => this.set_save_failed(error, cx),
+                }
+            });
+        })
+        .detach();
     }
 
     pub(super) fn pin_selected(&mut self, cx: &mut Context<Self>) {
         self.commit_edit(cx);
+        if self.export_in_flight {
+            return;
+        }
         let Some(selected) = self.selected.clone() else {
             return;
         };
-        let output = match self.capture_selected_raw() {
+        let raw = match self.capture_selected_raw() {
             Ok(frame) => frame,
             Err(error) => {
                 self.set_capture_failed(error, cx);
                 return;
             }
         };
-        let monitor = self.session.monitor_bounds();
+        let monitor_bounds = self.session.monitor_bounds();
+        let monitor = self.session.monitor();
         let scale = self.effective_scale();
         let region = matches!(selected.target, CaptureTarget::Region(_));
         let window = matches!(selected.target, CaptureTarget::Window(_));
-        let raw = output;
+        let effects = self.effects;
         let display_effects = if region {
-            self.effects.with_shadow()
+            effects.with_shadow()
         } else {
-            self.effects
+            effects
         };
-        let export = if window {
-            raw.clone()
-        } else {
-            self.effects.apply(raw.clone(), scale)
-        };
-        let display = if window {
-            raw.clone()
-        } else {
-            display_effects.apply(raw.clone(), scale)
-        };
-        let center_x = (monitor.origin.x + selected.rect.origin.x) as f32 / scale
-            + selected.rect.size.width as f32 / scale / 2.0;
-        let center_y = (monitor.origin.y + selected.rect.origin.y) as f32 / scale
-            + selected.rect.size.height as f32 / scale / 2.0;
-        let width = display.width() as f32 / scale;
-        let height = display.height() as f32 / scale;
-        let bounds = Bounds {
-            origin: point(px(center_x - width / 2.0), px(center_y - height / 2.0)),
-            size: size(px(width), px(height)),
-        };
-        log_info!("overlay", "selection pinned");
-        let hash = crate::capture_history::hash_frame(&export);
-        let pin_shadow = (region && !self.effects.shadow).then_some(HistoryPinShadow {
-            corner_radius: self.effects.corner_radius,
+        let pin_shadow = (region && !effects.shadow).then_some(HistoryPinShadow {
+            corner_radius: effects.corner_radius,
             scale,
         });
         let export_padding = if pin_shadow.is_some() {
@@ -443,31 +468,71 @@ impl OverlayView {
         } else {
             0
         };
-        let monitor = self.session.monitor();
-        let handles = cx.windows();
-        cx.defer(move |cx| {
-            crate::windows::close_capture_auxiliary(cx, handles);
-            if let Ok(bytes) = image_util::encode_png(&export) {
-                crate::capture_history::record_png_bytes(
-                    &bytes,
-                    hash,
-                    pin_shadow,
-                    Some(scale),
-                    false,
-                );
-            }
-            if let Some(id) = crate::pin::open_frame_at_with_hash(
-                display,
-                bounds,
-                1.0 / scale,
-                hash,
-                Some(monitor),
-                false,
-                cx,
-            ) {
-                crate::pin::set_export_padding(id, export_padding);
-            }
-        });
+        let center_x = (monitor_bounds.origin.x + selected.rect.origin.x) as f32 / scale
+            + selected.rect.size.width as f32 / scale / 2.0;
+        let center_y = (monitor_bounds.origin.y + selected.rect.origin.y) as f32 / scale
+            + selected.rect.size.height as f32 / scale / 2.0;
+        self.export_in_flight = true;
+        cx.spawn(async move |this, cx| {
+            let prepared = cx
+                .background_executor()
+                .spawn(async move {
+                    let (display, hash, bytes) = if window {
+                        let hash = crate::capture_history::hash_frame(&raw);
+                        let bytes = image_util::encode_png(&raw).ok();
+                        (raw, hash, bytes)
+                    } else {
+                        let export = effects.apply(raw.clone(), scale);
+                        let hash = crate::capture_history::hash_frame(&export);
+                        let bytes = image_util::encode_png(&export).ok();
+                        let display = display_effects.apply(raw, scale);
+                        (display, hash, bytes)
+                    };
+                    Ok::<_, String>((display, hash, bytes))
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.export_in_flight = false;
+                let (display, hash, bytes) = match prepared {
+                    Ok(prepared) => prepared,
+                    Err(error) => {
+                        this.set_capture_failed(error, cx);
+                        return;
+                    }
+                };
+                let width = display.width() as f32 / scale;
+                let height = display.height() as f32 / scale;
+                let bounds = Bounds {
+                    origin: point(px(center_x - width / 2.0), px(center_y - height / 2.0)),
+                    size: size(px(width), px(height)),
+                };
+                if let Some(bytes) = bytes {
+                    crate::capture_history::record_png_bytes(
+                        &bytes,
+                        hash,
+                        pin_shadow,
+                        Some(scale),
+                        false,
+                    );
+                }
+                this.close_overlays(cx);
+                log_info!("overlay", "selection pinned");
+                cx.defer(move |cx| {
+                    if let Some(id) = crate::pin::open_frame_at_with_hash(
+                        display,
+                        bounds,
+                        1.0 / scale,
+                        hash,
+                        Some(monitor),
+                        false,
+                        cx,
+                    ) {
+                        crate::pin::set_export_padding(id, export_padding);
+                    }
+                });
+            });
+        })
+        .detach();
     }
 
     pub(super) fn scroll_selected(&mut self, cx: &mut Context<Self>) {
@@ -494,11 +559,17 @@ impl OverlayView {
 
     pub(super) fn record_selected(&mut self, cx: &mut Context<Self>) {
         self.commit_edit(cx);
+        if crate::record::has_active() {
+            self.set_localized_notice("record.already_active", cx);
+            return;
+        }
         let Some(selected) = self.selected.clone() else {
             return;
         };
         self.close_overlays(cx);
-        cx.defer(move |cx| crate::record::start(selected.target, cx));
+        cx.defer(move |cx| {
+            let _ = crate::record::start(selected.target, cx);
+        });
     }
 
     fn set_localized_notice(&mut self, key: &'static str, cx: &mut Context<Self>) {

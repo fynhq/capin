@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::settings_state::AnnotationColorTool;
+
 fn stroke_id(width: f32) -> &'static str {
     match width as u32 {
         2 => "editor-width-2",
@@ -526,7 +528,7 @@ fn toolbar_groups(
                 .border_color(if selected { text } else { rgba(0x00000000) })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.commit_text(cx);
-                    this.apply_color(color);
+                    super::options::persist(this.state.apply_color(color));
                     this.status = None;
                     cx.notify();
                 }));
@@ -618,7 +620,7 @@ fn toolbar_groups(
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.commit_text(cx);
                     this.document.select(None);
-                    this.apply_shape_ellipse(ellipse);
+                    super::options::persist(this.state.apply_shape_ellipse(ellipse));
                     this.style.filled = if ellipse {
                         this.ellipse_filled
                     } else {
@@ -674,7 +676,7 @@ fn toolbar_groups(
                 .active(|style| style.opacity(0.85))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.commit_text(cx);
-                    this.apply_fill(filled);
+                    super::options::persist(this.state.apply_fill(filled));
                     this.status = None;
                     cx.notify();
                 }))
@@ -717,7 +719,7 @@ fn toolbar_groups(
                 .active(|style| style.opacity(0.85))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.commit_text(cx);
-                    this.apply_stroke_width(width);
+                    super::options::persist(this.state.apply_stroke_width(width));
                     this.status = None;
                     cx.notify();
                 }))
@@ -756,7 +758,7 @@ fn toolbar_groups(
                 cx,
                 move |this, cx| {
                     this.commit_text(cx);
-                    this.apply_font_size(size);
+                    super::options::persist(this.state.apply_font_size(size));
                     this.status = None;
                     cx.notify();
                 },
@@ -803,7 +805,7 @@ fn toolbar_groups(
             .on_click(cx.listener(|this, _, _, cx| {
                 this.commit_text(cx);
                 let enabled = !this.text_background;
-                this.apply_text_background(enabled);
+                super::options::persist(this.state.apply_text_background(enabled));
                 this.status = None;
                 cx.notify();
             }))
@@ -830,7 +832,7 @@ fn toolbar_groups(
             .on_click(cx.listener(|this, _, _, cx| {
                 this.commit_text(cx);
                 let enabled = !this.text_outline;
-                this.apply_text_outline(enabled);
+                super::options::persist(this.state.apply_text_outline(enabled));
                 this.status = None;
                 cx.notify();
             }))
@@ -858,7 +860,7 @@ fn toolbar_groups(
             .active(|style| style.opacity(0.85))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.commit_text(cx);
-                this.apply_text_alignment(next_alignment);
+                super::options::persist(this.state.apply_text_alignment(next_alignment));
                 this.status = None;
                 cx.notify();
             }))
@@ -926,7 +928,7 @@ fn toolbar_groups(
                     } else {
                         !enabled
                     };
-                    this.apply_arrow_heads(start, end);
+                    super::options::persist(this.state.apply_arrow_heads(start, end));
                     this.status = None;
                     cx.notify();
                 }))
@@ -957,7 +959,7 @@ fn toolbar_groups(
                 .active(|style| style.opacity(0.85))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.document.select(None);
-                    this.apply_arrow_polyline(!polyline);
+                    super::options::persist(this.state.apply_arrow_polyline(!polyline));
                     this.status = None;
                     cx.notify();
                 }))
@@ -995,7 +997,7 @@ fn toolbar_groups(
                 cx,
                 move |this, cx| {
                     this.commit_text(cx);
-                    this.apply_corner_radius(radius);
+                    super::options::persist(this.state.apply_corner_radius(radius));
                     this.status = None;
                     cx.notify();
                 },
@@ -1029,7 +1031,7 @@ fn toolbar_groups(
                 cx,
                 move |this, cx| {
                     this.commit_text(cx);
-                    this.apply_highlighter_radius(radius);
+                    super::options::persist(this.state.apply_highlighter_radius(radius));
                     this.status = None;
                     cx.notify();
                 },
@@ -1072,7 +1074,7 @@ fn toolbar_groups(
                 cx,
                 move |this, cx| {
                     this.commit_text(cx);
-                    this.apply_number_size(size);
+                    super::options::persist(this.state.apply_number_size(size));
                     this.status = None;
                     cx.notify();
                 },
@@ -1105,7 +1107,7 @@ fn toolbar_groups(
                 cx,
                 move |this, cx| {
                     this.commit_text(cx);
-                    this.apply_blur_radius(radius);
+                    super::options::persist(this.state.apply_blur_radius(radius));
                     this.status = None;
                     cx.notify();
                 },
@@ -1138,7 +1140,7 @@ fn toolbar_groups(
                 cx,
                 move |this, cx| {
                     this.commit_text(cx);
-                    this.apply_spotlight_intensity(intensity);
+                    super::options::persist(this.state.apply_spotlight_intensity(intensity));
                     this.status = None;
                     cx.notify();
                 },
@@ -1170,7 +1172,7 @@ fn toolbar_groups(
                 cx,
                 move |this, cx| {
                     this.commit_text(cx);
-                    this.apply_spotlight_radius(radius);
+                    super::options::persist(this.state.apply_spotlight_radius(radius));
                     this.status = None;
                     cx.notify();
                 },

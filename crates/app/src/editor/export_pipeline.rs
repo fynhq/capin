@@ -66,6 +66,31 @@ pub(super) struct ExportInputs {
     pub(super) region_pin: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RenderMode {
+    Standard,
+    PinOnly,
+    Both,
+}
+
+pub(super) enum RenderedOutput {
+    Standard(RgbaFrame),
+    Pin(RgbaFrame),
+    Both { export: RgbaFrame, pin: RgbaFrame },
+}
+
+pub(super) struct RenderedExport {
+    pub(super) document: AnnotationDocument,
+    pub(super) output: RenderedOutput,
+    pub(super) hash: Option<u64>,
+    pub(super) record_history: bool,
+    pub(super) pin_shadow: Option<crate::capture_history::HistoryPinShadow>,
+    pub(super) scale: f32,
+    pub(super) pin_padding: u32,
+    pub(super) stored_effects: RegionEffects,
+    pub(super) pin_shadow_always: bool,
+}
+
 pub(super) fn export_inputs(view: &EditorView) -> ExportInputs {
     ExportInputs {
         document: view.action_document(),
@@ -81,8 +106,8 @@ pub(super) fn export_inputs(view: &EditorView) -> ExportInputs {
 }
 
 pub(super) fn render_inputs(
-    inputs: &ExportInputs,
-    with_pin_output: bool,
+    inputs: ExportInputs,
+    mode: RenderMode,
 ) -> Result<RenderedExport, core_annotate::RasterError> {
     let started = Instant::now();
     let raw = rasterize(&inputs.document, &inputs.frame)?;
@@ -90,43 +115,61 @@ pub(super) fn render_inputs(
     let pin_effects = inputs.pin_effects;
     let pin_padding = pin_effects.padding(scale);
     let effects_active = inputs.effects_active;
-    let (output, pin_output) = if with_pin_output {
-        let copy = if effects_active {
-            inputs.effects.apply(raw.clone(), scale)
-        } else {
-            raw.clone()
-        };
-        let pin = if pin_effects.active() {
-            pin_effects.apply(raw, scale)
-        } else {
-            raw
-        };
-        (copy, Some(pin))
-    } else {
-        let copy = if effects_active {
-            inputs.effects.apply(raw, scale)
-        } else {
-            raw
-        };
-        (copy, None)
+    let output = match mode {
+        RenderMode::Standard => {
+            RenderedOutput::Standard(apply_effects(raw, inputs.effects, effects_active, scale))
+        }
+        RenderMode::PinOnly => {
+            RenderedOutput::Pin(apply_effects(raw, pin_effects, pin_effects.active(), scale))
+        }
+        RenderMode::Both if effects_active && inputs.effects == pin_effects => {
+            let composed = inputs.effects.apply(raw, scale);
+            RenderedOutput::Both {
+                export: composed.clone(),
+                pin: composed,
+            }
+        }
+        RenderMode::Both => {
+            let export = if effects_active {
+                inputs.effects.apply(raw.clone(), scale)
+            } else {
+                raw.clone()
+            };
+            let pin = if pin_effects.active() {
+                pin_effects.apply(raw, scale)
+            } else {
+                raw
+            };
+            RenderedOutput::Both { export, pin }
+        }
     };
-    let hash = crate::capture_history::hash_frame(&output);
+    let hash = match &output {
+        RenderedOutput::Standard(frame) | RenderedOutput::Both { export: frame, .. } => {
+            Some(crate::capture_history::hash_frame(frame))
+        }
+        RenderedOutput::Pin(_) => None,
+    };
     let pin_shadow = (inputs.record_history && inputs.region_pin && !inputs.effects.shadow)
         .then_some(crate::capture_history::HistoryPinShadow {
             corner_radius: inputs.effects.corner_radius,
             scale,
         });
+    let (width, height) = match &output {
+        RenderedOutput::Standard(frame) | RenderedOutput::Pin(frame) => {
+            (frame.width(), frame.height())
+        }
+        RenderedOutput::Both { export, .. } => (export.width(), export.height()),
+    };
     log_debug!(
         "editor",
-        "render_export with_pin={with_pin_output} duration_ms={} size={}x{}",
+        "render_export mode={mode:?} duration_ms={} size={}x{}",
         started.elapsed().as_millis(),
-        output.width(),
-        output.height()
+        width,
+        height
     );
     Ok(RenderedExport {
-        document: inputs.document.clone(),
+        document: inputs.document,
         output,
-        pin_output,
         hash,
         record_history: inputs.record_history,
         pin_shadow,
@@ -141,9 +184,85 @@ pub(super) fn render_inputs(
     })
 }
 
-pub(super) fn render_export(
-    view: &EditorView,
-    with_pin_output: bool,
-) -> Result<RenderedExport, core_annotate::RasterError> {
-    render_inputs(&export_inputs(view), with_pin_output)
+fn apply_effects(frame: RgbaFrame, effects: RegionEffects, active: bool, scale: f32) -> RgbaFrame {
+    if active {
+        effects.apply(frame, scale)
+    } else {
+        frame
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ExportInputs, RenderMode, RenderedOutput, render_inputs};
+    use crate::effects::RegionEffects;
+    use core_annotate::AnnotationDocument;
+    use core_types::{PhysicalSize, RgbaFrame};
+    use std::sync::Arc;
+
+    fn inputs(effects: RegionEffects, pin_effects: RegionEffects) -> ExportInputs {
+        let frame = RgbaFrame::from_pixels(12, 12, vec![32; 12 * 12 * 4]).unwrap();
+        ExportInputs {
+            document: AnnotationDocument::new(PhysicalSize::new(12, 12)),
+            frame: Arc::new(frame),
+            effects,
+            effects_active: effects.active(),
+            pin_effects,
+            scale: 1.0,
+            record_history: true,
+            pin_shadow_always: false,
+            region_pin: false,
+        }
+    }
+
+    #[test]
+    fn standard_mode_returns_only_the_export_image() {
+        let rendered = render_inputs(
+            inputs(RegionEffects::default(), RegionEffects::default()),
+            RenderMode::Standard,
+        )
+        .unwrap();
+        assert!(matches!(rendered.output, RenderedOutput::Standard(_)));
+        assert!(rendered.hash.is_some());
+    }
+
+    #[test]
+    fn pin_only_mode_skips_the_export_image_and_hash() {
+        let rendered = render_inputs(
+            inputs(RegionEffects::default(), RegionEffects::default()),
+            RenderMode::PinOnly,
+        )
+        .unwrap();
+        assert!(matches!(rendered.output, RenderedOutput::Pin(_)));
+        assert!(rendered.hash.is_none());
+    }
+
+    #[test]
+    fn both_mode_returns_two_images_and_hashes_the_export() {
+        let effects = RegionEffects {
+            corner_radius: 4,
+            shadow: true,
+        };
+        let rendered = render_inputs(inputs(effects, effects), RenderMode::Both).unwrap();
+        let RenderedOutput::Both { export, pin } = rendered.output else {
+            panic!("expected both render outputs");
+        };
+        assert_eq!(export, pin);
+        assert!(rendered.hash.is_some());
+    }
+
+    #[test]
+    fn pin_only_applies_pin_effects_independently() {
+        let effects = RegionEffects::default();
+        let pin_effects = RegionEffects {
+            corner_radius: 0,
+            shadow: true,
+        };
+        let rendered = render_inputs(inputs(effects, pin_effects), RenderMode::PinOnly).unwrap();
+        let RenderedOutput::Pin(pin) = rendered.output else {
+            panic!("expected pin render output");
+        };
+        assert!(pin.width() > 12);
+        assert!(pin.height() > 12);
+    }
 }

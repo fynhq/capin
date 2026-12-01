@@ -615,7 +615,7 @@ impl EditorView {
         let Ok(rgb) = u32::from_str_radix(hex, 16) else {
             return false;
         };
-        self.apply_color((rgb << 8) | 0xFF);
+        super::options::persist(self.state.apply_color((rgb << 8) | 0xFF));
         self.close_custom_color();
         self.status = None;
         cx.notify();
