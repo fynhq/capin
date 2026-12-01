@@ -122,37 +122,58 @@ fn sample_bilinear(data: &[u8], width: u32, height: u32, fx: f32, fy: f32) -> u8
 pub(crate) struct DistanceField {
     width: u32,
     height: u32,
-    distance: Vec<f32>,
+    distance: Vec<u32>,
+}
+
+const UNRESOLVED: u32 = u32::MAX;
+
+fn pack_point(x: usize, y: usize) -> u32 {
+    ((x as u32) << 16) | y as u32
+}
+
+fn unpack_point(point: u32) -> (usize, usize) {
+    ((point >> 16) as usize, (point & 0xFFFF) as usize)
+}
+
+fn point_distance_sq(point: u32, x: usize, y: usize) -> i64 {
+    let (point_x, point_y) = unpack_point(point);
+    let dx = point_x as i64 - x as i64;
+    let dy = point_y as i64 - y as i64;
+    dx * dx + dy * dy
 }
 
 impl DistanceField {
     pub(crate) fn new(coverage: &Coverage) -> Self {
-        const INF: i32 = 1 << 30;
         let width = coverage.width() as usize;
         let height = coverage.height() as usize;
-        let mut grid = vec![(INF, INF); width * height];
+        let mut grid = vec![UNRESOLVED; width * height];
         for y in 0..height {
             for x in 0..width {
                 if coverage.byte(x, y) < 128 {
-                    grid[y * width + x] = (0, 0);
+                    grid[y * width + x] = pack_point(x, y);
                 }
             }
         }
 
-        let compare = |grid: &mut Vec<(i32, i32)>, x: usize, y: usize, dx: isize, dy: isize| {
+        let compare = |grid: &mut Vec<u32>, x: usize, y: usize, dx: isize, dy: isize| {
             let nx = x as isize + dx;
             let ny = y as isize + dy;
             if nx < 0 || ny < 0 || nx >= width as isize || ny >= height as isize {
                 return;
             }
-            let neighbor = &grid[ny as usize * width + nx as usize];
-            let cx = i64::from(neighbor.0) + dx as i64;
-            let cy = i64::from(neighbor.1) + dy as i64;
-            let current = grid[y * width + x];
-            let current_sq = i64::from(current.0) * i64::from(current.0)
-                + i64::from(current.1) * i64::from(current.1);
-            if cx * cx + cy * cy < current_sq {
-                grid[y * width + x] = (cx as i32, cy as i32);
+            let neighbor = grid[ny as usize * width + nx as usize];
+            if neighbor == UNRESOLVED {
+                return;
+            }
+            let index = y * width + x;
+            let current = grid[index];
+            let current_sq = if current == UNRESOLVED {
+                i64::MAX
+            } else {
+                point_distance_sq(current, x, y)
+            };
+            if point_distance_sq(neighbor, x, y) < current_sq {
+                grid[index] = neighbor;
             }
         };
 
@@ -173,26 +194,24 @@ impl DistanceField {
             }
         }
 
-        let mut distance = vec![0f32; width * height];
         for y in 0..height {
             for x in 0..width {
                 let index = y * width + x;
-                let (dx, dy) = grid[index];
-                let unresolved = dx >= INF / 2 && dy >= INF / 2;
-                let computed = if unresolved {
+                let point = grid[index];
+                let computed = if point == UNRESOLVED {
                     f32::INFINITY
                 } else {
-                    ((i64::from(dx) * i64::from(dx) + i64::from(dy) * i64::from(dy)) as f32).sqrt()
+                    (point_distance_sq(point, x, y) as f32).sqrt()
                 };
                 let frame_edge = x.min(y).min(width - 1 - x).min(height - 1 - y) as f32 + 1.0;
-                distance[index] = computed.min(frame_edge);
+                grid[index] = computed.min(frame_edge).to_bits();
             }
         }
 
         Self {
             width: coverage.width(),
             height: coverage.height(),
-            distance,
+            distance: grid,
         }
     }
 
@@ -200,7 +219,7 @@ impl DistanceField {
         if x >= self.width || y >= self.height {
             return 0.0;
         }
-        self.distance[y as usize * self.width as usize + x as usize]
+        f32::from_bits(self.distance[y as usize * self.width as usize + x as usize])
     }
 }
 
@@ -226,4 +245,32 @@ pub(crate) fn bleed_color(frame: &RgbaFrame, x: u32, y: u32) -> [u8; 3] {
         .pixel(sample_x as u32, sample_y as u32)
         .map(|pixel| [pixel[0], pixel[1], pixel[2]])
         .unwrap_or(fallback)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn distance_field_uses_the_nearest_transparent_pixel() {
+        let mut alpha = vec![0u8; 25];
+        alpha[12] = 255;
+        let mask = AlphaMask {
+            alpha: &alpha,
+            width: 5,
+            height: 5,
+        };
+        let coverage = Coverage::from_mask(&mask, 5, 5).unwrap();
+        let distance = DistanceField::new(&coverage);
+        assert_eq!(distance.at(2, 2), 1.0);
+        assert_eq!(distance.at(0, 0), 0.0);
+        assert_eq!(distance.at(5, 2), 0.0);
+    }
+
+    #[test]
+    fn distance_field_round_trips_points_within_u16_coordinates() {
+        for (x, y) in [(0, 0), (1, 4095), (4095, 0), (4095, 4095)] {
+            assert_eq!(unpack_point(pack_point(x, y)), (x, y));
+        }
+    }
 }

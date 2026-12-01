@@ -59,14 +59,13 @@ pub(crate) fn bands_consistent(
 }
 
 impl Stitcher {
-    pub(crate) fn is_duplicate_frame(&self, signatures: &[u8], height: u32) -> bool {
+    fn frame_change(&self, signatures: &[u8], height: u32) -> Option<(f64, usize, usize)> {
         if self.previous_frame_rows != height {
-            return false;
+            return None;
         }
-        let samples = self.samples as usize;
-        let total = height as usize * samples;
+        let total = height as usize * self.samples as usize;
         if total == 0 || signatures.len() < total || self.previous_frame.len() < total {
-            return false;
+            return None;
         }
         let mut sum = 0u64;
         let mut changed = 0usize;
@@ -80,33 +79,21 @@ impl Stitcher {
                 changed += 1;
             }
         }
-        let mean = sum as f64 / total as f64;
-        mean < DUPLICATE_MEAN && changed <= (total / DUPLICATE_CHANGED_DIVISOR).max(1)
+        Some((sum as f64 / total as f64, changed, total))
+    }
+
+    pub(crate) fn is_duplicate_frame(&self, signatures: &[u8], height: u32) -> bool {
+        self.frame_change(signatures, height)
+            .is_some_and(|(mean, changed, total)| {
+                mean < DUPLICATE_MEAN && changed <= (total / DUPLICATE_CHANGED_DIVISOR).max(1)
+            })
     }
 
     pub(crate) fn is_stationary_frame(&self, signatures: &[u8], height: u32) -> bool {
-        if self.previous_frame_rows != height {
-            return false;
-        }
-        let samples = self.samples as usize;
-        let total = height as usize * samples;
-        if total == 0 || signatures.len() < total || self.previous_frame.len() < total {
-            return false;
-        }
-        let mut sum = 0u64;
-        let mut changed = 0usize;
-        for (&current, &previous) in signatures[..total]
-            .iter()
-            .zip(&self.previous_frame[..total])
-        {
-            let delta = current.abs_diff(previous);
-            sum += u64::from(delta);
-            if delta > 3 {
-                changed += 1;
-            }
-        }
-        let mean = sum as f64 / total as f64;
-        mean < STATIONARY_MEAN && changed <= (total / STATIONARY_CHANGED_DIVISOR).max(1)
+        self.frame_change(signatures, height)
+            .is_some_and(|(mean, changed, total)| {
+                mean < STATIONARY_MEAN && changed <= (total / STATIONARY_CHANGED_DIVISOR).max(1)
+            })
     }
 }
 
