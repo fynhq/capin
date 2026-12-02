@@ -358,12 +358,71 @@ jobs:
           dmg="${assetBase}.dmg"
           dmg_root="dmg-root"
           rm -rf "$dmg_root"
-          mkdir -p "$dmg_root"
+          mkdir -p "$dmg_root/.background"
           cp -R "$app" "$dmg_root/"
           ln -s /Applications "$dmg_root/Applications"
+          cp assets/icon/dmg-background.png "$dmg_root/.background/background.png"
+          # Build a read-write image first so Finder can persist the window
+          # layout (bounds, icon size/positions, background) into .DS_Store.
+          # The system Finder window follows the host theme and cannot be
+          # styled from the app, so the grid, arrow and drag hint are baked
+          # into the background image.
+          rw_dmg="$RUNNER_TEMP/capin-rw.dmg"
+          rm -f "$rw_dmg"
           hdiutil create -volname "Capin" -srcfolder "$dmg_root" \
-            -ov -format UDZO -fs HFS+ "$dmg"
+            -ov -format UDRW -fs HFS+ "$rw_dmg" >/dev/null
           rm -rf "$dmg_root"
+          hdiutil attach -noverify -readwrite -noautoopen "$rw_dmg" >/dev/null
+          trap 'hdiutil detach "/Volumes/Capin" >/dev/null 2>&1 || true' EXIT
+          osascript <<'APPLESCRIPT'
+          tell application "Finder"
+            set desktopBounds to bounds of window of desktop
+            tell disk "Capin"
+              open
+              set current view of container window to icon view
+              set toolbar visible of container window to false
+              set statusbar visible of container window to false
+              set screenWidth to (item 3 of desktopBounds) - (item 1 of desktopBounds)
+              set screenHeight to (item 4 of desktopBounds) - (item 2 of desktopBounds)
+              set winWidth to 600
+              set winHeight to 420
+              set leftPos to (item 1 of desktopBounds) + ((screenWidth - winWidth) div 2)
+              set topPos to (item 2 of desktopBounds) + ((screenHeight - winHeight) div 2)
+              if topPos < 24 then set topPos to 24
+              set the bounds of container window to {leftPos, topPos, (leftPos + winWidth), (topPos + winHeight)}
+              set viewOptions to the icon view options of container window
+              set arrangement of viewOptions to not arranged
+              set icon size of viewOptions to 128
+              set text size of viewOptions to 16
+              set background picture of viewOptions to file ".background:background.png"
+              set position of item "Capin.app" of container window to {150, 165}
+              set position of item "Applications" of container window to {450, 165}
+              close
+              open
+              update without registering applications
+              delay 2
+            end tell
+          end tell
+          APPLESCRIPT
+          sync
+          test -f "/Volumes/Capin/.DS_Store" \
+            || { echo "Finder did not persist the dmg window layout" >&2; exit 1; }
+          for attempt in 1 2 3; do
+            if hdiutil detach "/Volumes/Capin" >/dev/null 2>&1; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then
+              echo "failed to detach the read-write dmg" >&2
+              exit 1
+            fi
+            sleep 2
+          done
+          trap - EXIT
+          # ULFO (LZFSE) compresses better than UDZO/zlib on the same content
+          # and mounts on every supported macOS version.
+          rm -f "$dmg"
+          hdiutil convert "$rw_dmg" -format ULFO -o "$dmg" >/dev/null
+          rm -f "$rw_dmg"
           # Mount the image and verify the bundle and the drag target before
           # the artifact is uploaded. The release job runs on Linux and cannot
           # mount a dmg, so this is the content gate for macOS assets.
@@ -386,6 +445,10 @@ jobs:
             || { echo "missing Applications link in $dmg" >&2; exit 1; }
           test "$(readlink "$mount_point/Applications")" = "/Applications" \
             || { echo "Applications link must target /Applications" >&2; exit 1; }
+          test -f "$mount_point/.background/background.png" \
+            || { echo "missing dmg background in $dmg" >&2; exit 1; }
+          test -f "$mount_point/.DS_Store" \
+            || { echo "missing dmg window layout in $dmg" >&2; exit 1; }
           plist_version=$(plutil -extract CFBundleShortVersionString raw -o - \
             "$mount_point/Capin.app/Contents/Info.plist")
           test "$plist_version" = "$short_version" \
