@@ -59,16 +59,17 @@ const PADDLE_REC_MAX_ASPECT: f32 = 64.0;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 const PADDLE_REC_CHUNK_ASPECT: f32 = 48.0;
 
+type RecognizedText = (Vec<OcrLine>, Arc<RgbaFrame>);
+type TextResult = Result<RecognizedText, OcrError>;
+
 struct OcrJob {
     frame: Arc<RgbaFrame>,
-    reply: Sender<Result<(Vec<OcrLine>, Arc<RgbaFrame>), OcrError>>,
+    reply: Sender<TextResult>,
 }
 
 static OCR_WORKER: OnceLock<Result<Sender<OcrJob>, String>> = OnceLock::new();
 
-pub(super) fn recognize_text(
-    frame: Arc<RgbaFrame>,
-) -> Result<(Vec<OcrLine>, Arc<RgbaFrame>), OcrError> {
+pub(super) fn recognize_text(frame: Arc<RgbaFrame>) -> TextResult {
     let (reply, response) = mpsc::channel();
     let worker = match OCR_WORKER.get_or_init(|| {
         let (sender, receiver) = mpsc::channel::<OcrJob>();
@@ -103,7 +104,7 @@ pub(super) fn recognize_text(
     }
 }
 
-fn recognize_on_thread(frame: Arc<RgbaFrame>) -> Result<(Vec<OcrLine>, Arc<RgbaFrame>), OcrError> {
+fn recognize_on_thread(frame: Arc<RgbaFrame>) -> TextResult {
     let width = frame.width();
     let height = frame.height();
     let Some(image) = rgba_image(frame) else {
