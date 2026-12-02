@@ -514,6 +514,7 @@ impl EditorView {
         self.images_released = true;
         cx.drop_image(self.image.clone(), None);
         self.blur_cache.drop_images_now(cx);
+        self.region_source = None;
     }
 
     pub(crate) fn watch_close(&self, window: &Window, cx: &mut Context<Self>) {

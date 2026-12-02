@@ -72,7 +72,9 @@ mod unsupported {
 
     use crate::OcrError;
 
-    pub(super) fn recognize_text(_frame: Arc<RgbaFrame>) -> Result<Vec<crate::OcrLine>, OcrError> {
+    pub(super) fn recognize_text(
+        _frame: Arc<RgbaFrame>,
+    ) -> Result<(Vec<crate::OcrLine>, Arc<RgbaFrame>), OcrError> {
         Err(OcrError::Unsupported)
     }
 }
@@ -122,8 +124,8 @@ pub fn recognize_shared(frame: Arc<RgbaFrame>, options: OcrOptions) -> OcrOutput
             ..Default::default()
         };
     }
-    match platform::recognize_text(Arc::clone(&frame)) {
-        Ok(mut lines) => {
+    match platform::recognize_text(frame) {
+        Ok((mut lines, frame)) => {
             lines.retain(|line| !is_decorative_noise(&line.text));
             for line in &mut lines {
                 normalize_latin_punctuation(line);

@@ -68,7 +68,9 @@ fn pixel_buffer(frame: &RgbaFrame) -> Result<Retained<CVPixelBuffer>, OcrError> 
     Ok(buffer)
 }
 
-pub(super) fn recognize_text(frame: Arc<RgbaFrame>) -> Result<Vec<OcrLine>, OcrError> {
+pub(super) fn recognize_text(
+    frame: Arc<RgbaFrame>,
+) -> Result<(Vec<OcrLine>, Arc<RgbaFrame>), OcrError> {
     let buffer = pixel_buffer(&frame)?;
     let options = NSDictionary::new();
     let handler = unsafe {
@@ -123,7 +125,7 @@ pub(super) fn recognize_text(frame: Arc<RgbaFrame>) -> Result<Vec<OcrLine>, OcrE
         }
     }
     lines.sort_by_key(|line| (line.rect.origin.y, line.rect.origin.x));
-    Ok(lines)
+    Ok((lines, frame))
 }
 
 fn normalized_rect(

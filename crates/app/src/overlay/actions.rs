@@ -2,6 +2,33 @@ use super::*;
 
 use crate::logging::log_debug;
 
+fn prepare_pin_export(
+    raw: RgbaFrame,
+    effects: RegionEffects,
+    display_effects: RegionEffects,
+    scale: f32,
+) -> (RgbaFrame, u64, Option<Vec<u8>>) {
+    let export = if effects.active() {
+        Some(effects.apply_ref(&raw, scale))
+    } else {
+        None
+    };
+    let export_frame = export.as_ref().unwrap_or(&raw);
+    let hash = crate::capture_history::hash_frame(export_frame);
+    let bytes = crate::image_util::encode_png(export_frame).ok();
+    let display = match export {
+        Some(export) if effects.active() && effects == display_effects => {
+            drop(raw);
+            export
+        }
+        export => {
+            drop(export);
+            display_effects.apply(raw, scale)
+        }
+    };
+    (display, hash, bytes)
+}
+
 impl OverlayView {
     pub(super) fn begin_selection(
         &mut self,
@@ -482,11 +509,7 @@ impl OverlayView {
                         let bytes = image_util::encode_png(&raw).ok();
                         (raw, hash, bytes)
                     } else {
-                        let export = effects.apply(raw.clone(), scale);
-                        let hash = crate::capture_history::hash_frame(&export);
-                        let bytes = image_util::encode_png(&export).ok();
-                        let display = display_effects.apply(raw, scale);
-                        (display, hash, bytes)
+                        prepare_pin_export(raw, effects, display_effects, scale)
                     };
                     Ok::<_, String>((display, hash, bytes))
                 })
@@ -554,7 +577,7 @@ impl OverlayView {
         };
         let region = self.selection_region(&selected);
         self.close_overlays(cx);
-        cx.defer(move |cx| crate::scroll::open_session(region, frame, cx));
+        cx.defer(move |cx| crate::scroll::open_session(region, Arc::new(frame), cx));
     }
 
     pub(super) fn record_selected(&mut self, cx: &mut Context<Self>) {

@@ -328,7 +328,7 @@ pub fn latest() -> Option<HistoryImage> {
 }
 
 pub fn hash_frame(frame: &RgbaFrame) -> u64 {
-    let mut hash = core_types::fnv1a64(frame.packed_pixels().as_ref());
+    let mut hash = frame.hash64();
     hash ^= u64::from(frame.width()) << 32;
     hash ^= u64::from(frame.height());
     hash
@@ -437,6 +437,13 @@ mod tests {
     fn hash_matches_identical_frames() {
         assert_eq!(hash_frame(&frame(1)), hash_frame(&frame(1)));
         assert_ne!(hash_frame(&frame(1)), hash_frame(&frame(2)));
+    }
+
+    #[test]
+    fn hash_ignores_row_padding() {
+        let padded = RgbaFrame::new(2, 1, 12, vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 9, 9]).unwrap();
+        let packed = RgbaFrame::from_pixels(2, 1, vec![1, 2, 3, 4, 5, 6, 7, 8]).unwrap();
+        assert_eq!(hash_frame(&padded), hash_frame(&packed));
     }
 
     #[test]

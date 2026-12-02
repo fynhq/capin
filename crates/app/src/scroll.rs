@@ -37,7 +37,7 @@ pub(crate) fn supports_target(target: CaptureTarget) -> bool {
     matches!(target, CaptureTarget::Region(_))
 }
 
-pub fn open_session(region: CaptureRegion, first_frame: RgbaFrame, cx: &mut App) {
+pub fn open_session(region: CaptureRegion, first_frame: Arc<RgbaFrame>, cx: &mut App) {
     let config = StitchConfig::default();
     let frame_width = first_frame.width();
     let frame_height = first_frame.height();
@@ -48,6 +48,7 @@ pub fn open_session(region: CaptureRegion, first_frame: RgbaFrame, cx: &mut App)
             return;
         }
     };
+    let first_frame = Arc::try_unwrap(first_frame).unwrap_or_else(|frame| (*frame).clone());
     if let Err(error) = stitcher.push_owned(first_frame) {
         log_error!("scroll", "failed to start scroll capture: {error}");
         return;

@@ -102,6 +102,16 @@ impl RgbaFrame {
         self.packed_pixels_owned()
     }
 
+    pub fn hash64(&self) -> u64 {
+        let row_bytes = self.width as usize * BYTES_PER_PIXEL;
+        let mut hash = crate::hash::FNV1A64_OFFSET;
+        for y in 0..self.height as usize {
+            let start = y * self.stride;
+            hash = crate::hash::fnv1a64_update(hash, &self.pixels[start..start + row_bytes]);
+        }
+        hash
+    }
+
     pub fn row(&self, y: u32) -> Option<&[u8]> {
         if y >= self.height {
             return None;
@@ -257,6 +267,20 @@ mod tests {
         )
         .unwrap();
         assert_eq!(frame.packed_pixels().as_ref(), &[1, 2, 3, 4, 5, 6, 7, 8]);
+    }
+
+    #[test]
+    fn hash64_ignores_padding_rows() {
+        let padded = RgbaFrame::new(
+            1,
+            2,
+            8,
+            vec![1, 2, 3, 4, 0, 0, 0, 0, 5, 6, 7, 8, 0, 0, 0, 0],
+        )
+        .unwrap();
+        let packed = RgbaFrame::from_pixels(1, 2, vec![1, 2, 3, 4, 5, 6, 7, 8]).unwrap();
+        assert_eq!(padded.hash64(), packed.hash64());
+        assert_eq!(padded.hash64(), crate::fnv1a64(&[1, 2, 3, 4, 5, 6, 7, 8]));
     }
 
     #[test]

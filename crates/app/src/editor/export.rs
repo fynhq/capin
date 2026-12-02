@@ -1,10 +1,10 @@
 use std::time::Instant;
 
-use super::export_pipeline::{RenderMode, RenderedExport, RenderedOutput};
+use super::export_pipeline::{RenderMode, RenderedExport, RenderedOutput, RenderedPin};
 use super::*;
 
 struct PreparedExport {
-    output: RgbaFrame,
+    output: Option<RgbaFrame>,
     bytes: Option<Vec<u8>>,
     path: Option<std::path::PathBuf>,
     hash: u64,
@@ -235,33 +235,22 @@ impl EditorView {
             let prepared = cx
                 .background_executor()
                 .spawn(async move {
-                    let rendered = export_pipeline::render_inputs(inputs, RenderMode::Both)
-                        .map_err(|error| error.to_string())?;
-                    let RenderedExport {
+                    let RenderedPin {
                         document,
-                        output,
+                        pin,
                         hash,
-                        record_history,
+                        history,
                         pin_shadow,
                         scale,
                         pin_padding,
                         stored_effects,
                         pin_shadow_always,
-                    } = rendered;
-                    let (export, pin) = match output {
-                        RenderedOutput::Both { export, pin } => (export, pin),
-                        _ => return Err("unexpected pin render output".to_owned()),
-                    };
-                    let bytes = if record_history {
-                        image_util::encode_png(&export).ok()
-                    } else {
-                        None
-                    };
+                    } = export_pipeline::render_pin(inputs)?;
                     Ok::<_, String>(PreparedPin {
                         document,
-                        export: bytes,
+                        export: history,
                         pin,
-                        hash: hash.ok_or_else(|| "missing pin hash".to_owned())?,
+                        hash,
                         pin_shadow,
                         scale,
                         pin_padding,
@@ -398,14 +387,14 @@ impl EditorView {
                         _ => return Err("unexpected standard render output".to_owned()),
                     };
                     let hash = hash.ok_or_else(|| "missing export hash".to_owned())?;
-                    let (bytes, path) = if copy {
+                    let (output, bytes, path) = if copy {
                         let bytes = image_util::encode_png(&output)
                             .map_err(|error| error.to_string())?;
-                        (Some(bytes), None)
+                        (Some(output), Some(bytes), None)
                     } else {
                         let path = crate::storage::save_png(&output)
                             .map_err(|error| error.to_string())?;
-                        (None, Some(path))
+                        (None, None, Some(path))
                     };
                     Ok::<_, String>(PreparedExport {
                         output,
@@ -440,7 +429,9 @@ impl EditorView {
                                     native_shadow,
                                 );
                             }
-                            image_util::copy_png_bytes(bytes, &output, cx);
+                            if let Some(output) = output.as_ref() {
+                                image_util::copy_png_bytes(bytes, output, cx);
+                            }
                             (true, false, t(language, "editor.copied").to_owned())
                         } else if let Some(path) = path {
                             if record_history {
@@ -593,7 +584,7 @@ pub(super) fn start_scroll_capture(view: &mut EditorView, cx: &mut Context<Edito
         return;
     }
     view.commit_text(cx);
-    let first_frame = (*view.frame).clone();
+    let first_frame = Arc::clone(&view.frame);
     let handles = cx.windows();
     cx.defer(move |cx| {
         crate::windows::close_capture_auxiliary(cx, handles);

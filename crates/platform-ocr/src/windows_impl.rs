@@ -61,12 +61,14 @@ const PADDLE_REC_CHUNK_ASPECT: f32 = 48.0;
 
 struct OcrJob {
     frame: Arc<RgbaFrame>,
-    reply: Sender<Result<Vec<OcrLine>, OcrError>>,
+    reply: Sender<Result<(Vec<OcrLine>, Arc<RgbaFrame>), OcrError>>,
 }
 
 static OCR_WORKER: OnceLock<Result<Sender<OcrJob>, String>> = OnceLock::new();
 
-pub(super) fn recognize_text(frame: Arc<RgbaFrame>) -> Result<Vec<OcrLine>, OcrError> {
+pub(super) fn recognize_text(
+    frame: Arc<RgbaFrame>,
+) -> Result<(Vec<OcrLine>, Arc<RgbaFrame>), OcrError> {
     let (reply, response) = mpsc::channel();
     let worker = match OCR_WORKER.get_or_init(|| {
         let (sender, receiver) = mpsc::channel::<OcrJob>();
@@ -101,17 +103,22 @@ pub(super) fn recognize_text(frame: Arc<RgbaFrame>) -> Result<Vec<OcrLine>, OcrE
     }
 }
 
-fn recognize_on_thread(frame: Arc<RgbaFrame>) -> Result<Vec<OcrLine>, OcrError> {
+fn recognize_on_thread(frame: Arc<RgbaFrame>) -> Result<(Vec<OcrLine>, Arc<RgbaFrame>), OcrError> {
+    let width = frame.width();
+    let height = frame.height();
     let Some(image) = rgba_image(frame) else {
         return Err(OcrError::Platform("invalid OCR frame".to_owned()));
     };
     let image = image::DynamicImage::ImageRgba8(image);
-    if let Some(Ok(lines)) = recognize_with_paddle(&image)
-        && !lines.is_empty()
-    {
-        return Ok(lines);
-    }
-    recognize_with_windows(&image)
+    let lines = match recognize_with_paddle(&image) {
+        Some(Ok(lines)) if !lines.is_empty() => lines,
+        _ => recognize_with_windows(&image)?,
+    };
+    let rgba = image.into_rgba8();
+    let frame = RgbaFrame::from_pixels(width, height, rgba.into_raw())
+        .map(Arc::new)
+        .map_err(|error| OcrError::Platform(error.to_string()))?;
+    Ok((lines, frame))
 }
 
 fn rgba_image(frame: Arc<RgbaFrame>) -> Option<image::RgbaImage> {

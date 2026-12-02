@@ -25,7 +25,7 @@ pub(super) fn read_clipboard(cx: &mut App) -> (ClipboardContent, Option<u64>) {
         let Some(image) = crate::image_util::decode_untrusted_image(&image.bytes) else {
             continue;
         };
-        let rgba = image.to_rgba8();
+        let rgba = image.into_rgba8();
         let (width, height) = rgba.dimensions();
         if let Ok(frame) = RgbaFrame::from_pixels(width, height, rgba.into_raw()) {
             return (ClipboardContent::Image(frame), signature);
@@ -42,7 +42,7 @@ pub(super) fn read_clipboard(cx: &mut App) -> (ClipboardContent, Option<u64>) {
         let Some(image) = crate::image_util::decode_untrusted_image_file(path) else {
             continue;
         };
-        let rgba = image.to_rgba8();
+        let rgba = image.into_rgba8();
         let (width, height) = rgba.dimensions();
         if let Ok(frame) = RgbaFrame::from_pixels(width, height, rgba.into_raw()) {
             return (ClipboardContent::Image(frame), signature);

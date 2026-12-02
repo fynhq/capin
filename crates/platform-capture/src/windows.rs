@@ -880,8 +880,9 @@ pub fn take_monitor_stream(monitor: MonitorId) -> Option<MonitorStream> {
         .map(|cached| cached.stream)
 }
 
-pub fn cache_monitor_stream(monitor: MonitorId, stream: MonitorStream) {
+pub fn cache_monitor_stream(monitor: MonitorId, mut stream: MonitorStream) {
     start_warm_stream_watch();
+    stream.discard_pending_frame();
     let stale = warm_streams().lock().ok().and_then(|mut streams| {
         streams.insert(
             monitor,
@@ -1006,6 +1007,15 @@ impl MonitorStream {
             control: Some(control),
             shared,
         })
+    }
+
+    fn discard_pending_frame(&mut self) {
+        if let Ok(mut slot) = self.shared.frame.lock() {
+            *slot = None;
+        }
+        if let Ok(mut slot) = self.shared.error.lock() {
+            *slot = None;
+        }
     }
 
     pub fn refresh(&mut self) -> Result<Option<RgbaFrame>> {
