@@ -85,6 +85,7 @@ objc2-core-video = { version = "0.3.2", default-features = false, features = [
 objc2-foundation = { version = "0.3.2", default-features = false, features = [
     "std",
     "NSArray",
+    "NSEnumerator",
     "NSError",
     "NSProcessInfo",
 ] }

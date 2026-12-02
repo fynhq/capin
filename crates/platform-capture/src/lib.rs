@@ -119,6 +119,7 @@ impl CaptureBackend for UnsupportedCapture {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     use super::*;
 
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
