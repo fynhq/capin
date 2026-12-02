@@ -543,7 +543,7 @@ fn ocr_upscale(width: u32, height: u32, max_dimension: u32) -> f32 {
     }
     let preferred = if pixels <= 300_000 {
         4.0
-    } else if pixels <= 1_200_000 {
+    } else if pixels <= 1_500_000 {
         3.0
     } else if pixels <= 4_000_000 {
         2.0
