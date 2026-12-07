@@ -27,7 +27,7 @@ platform-ocr.workspace = true
 platform-record.workspace = true
 platform-window.workspace = true
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
 global-hotkey = "0.10.0"
