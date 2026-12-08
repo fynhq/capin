@@ -549,7 +549,7 @@ impl Drop for Recorder {
             let buffer = std::mem::take(&mut self.frame_front);
             let elapsed_ticks = (self.flags.shared.elapsed_active().as_nanos() / 100) as i64;
             let final_pts = elapsed_ticks.max(self.last_pts.saturating_add(self.frame_ticks));
-            if let Err(error) = encoder.send_frame_buffer(&buffer, final_pts) {
+            if let Err(error) = encoder.send(&buffer, final_pts) {
                 self.flags.shared.fail(error.to_string());
                 let _ = std::fs::remove_file(&self.flags.output);
                 return;

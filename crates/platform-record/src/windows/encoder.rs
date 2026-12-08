@@ -19,13 +19,18 @@ use windows::Win32::Media::MediaFoundation::{
 use windows::core::{GUID, HSTRING};
 
 pub(super) struct Encoder {
-    writer: IMFSinkWriter,
+    writer: SendWriter,
     stream: u32,
     width: u32,
     height: u32,
     nv12: Vec<u8>,
     frame_ticks: i64,
 }
+
+struct SendWriter(IMFSinkWriter);
+
+// SAFETY: Media Foundation sink writers are free-threaded; the encoder only runs on the capture thread.
+unsafe impl Send for SendWriter {}
 
 pub(super) fn create(
     width: u32,
@@ -70,6 +75,7 @@ impl Encoder {
                 .SetSampleDuration(self.frame_ticks)
                 .map_err(stringify)?;
             self.writer
+                .0
                 .WriteSample(self.stream, &sample)
                 .map_err(stringify)?;
         }
@@ -77,7 +83,7 @@ impl Encoder {
     }
 
     pub(super) fn finish(self) -> Result<(), String> {
-        unsafe { self.writer.Finalize() }.map_err(stringify)
+        unsafe { self.writer.0.Finalize() }.map_err(stringify)
     }
 }
 
@@ -128,7 +134,7 @@ fn open(
     unsafe { writer.BeginWriting() }.map_err(stringify)?;
     Ok((
         Encoder {
-            writer,
+            writer: SendWriter(writer),
             stream,
             width,
             height,

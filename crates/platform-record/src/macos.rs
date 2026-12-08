@@ -983,7 +983,8 @@ impl Writer {
         let Some(session) = self.session.as_ref() else {
             return Err("the video encoder is not available".to_owned());
         };
-        let complete_until = CMTime::new(self.last_pts_millis.max(final_pts_millis), 1000);
+        let complete_until =
+            unsafe { CMTime::new(self.last_pts_millis.max(final_pts_millis), 1000) };
         let status = unsafe { session.complete_frames(complete_until) };
         if status != 0 {
             return Err(format!("the video encoder did not drain (error {status})"));
@@ -1090,7 +1091,8 @@ fn pixel_buffer_attributes(
     let format = NSNumber::new_u32(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
     let width = NSNumber::new_usize(width);
     let height = NSNumber::new_usize(height);
-    let surface: Retained<NSDictionary<NSString, AnyObject>> = NSDictionary::from_slices(&[], &[]);
+    let surface: Retained<NSDictionary<NSString, AnyObject>> =
+        NSDictionary::from_slices::<NSString>(&[], &[]);
     NSDictionary::from_slices(
         &[&*format_key, &*width_key, &*height_key, &*surface_key],
         &[
@@ -1114,7 +1116,6 @@ fn codec_type(codec: VideoCodec) -> u32 {
 }
 
 fn any_ref(value: &impl Message) -> &AnyObject {
-    // SAFETY: every Objective-C object shares the `AnyObject` representation;
-    // the reference only lives for the duration of the dictionary construction.
+    // SAFETY: every Objective-C object shares the AnyObject representation and the reference is scoped to construction.
     unsafe { &*(value as *const _ as *const AnyObject) }
 }
