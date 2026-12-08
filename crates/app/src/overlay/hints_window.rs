@@ -246,6 +246,7 @@ impl Render for HintsWindowView {
                 &self.rows,
                 false,
                 crate::aux_window::transient_material_active(),
+                !cfg!(target_os = "windows"),
             ))
     }
 }

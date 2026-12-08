@@ -270,6 +270,7 @@ impl Render for PinHelpView {
                     &self.rows,
                     false,
                     crate::aux_window::transient_material_active(),
+                    !cfg!(target_os = "windows"),
                 ),
                 "pin-help-enter",
                 Duration::from_millis(80),

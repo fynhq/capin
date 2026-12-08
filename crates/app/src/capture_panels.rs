@@ -188,6 +188,7 @@ pub(crate) fn hints_card(
     rows: &[(String, String)],
     shadow: bool,
     translucent: bool,
+    border: bool,
 ) -> Div {
     let mut panel = div()
         .w(px(width))
@@ -202,7 +203,11 @@ pub(crate) fn hints_card(
             theme.surface_strong
         })
         .border_1()
-        .border_color(theme.border)
+        .border_color(if border {
+            theme.border
+        } else {
+            rgba(0x00000000)
+        })
         .when(shadow, |panel| panel.shadow(theme.shadow()))
         .child(
             div()
@@ -253,6 +258,7 @@ pub(crate) fn hints_panel<View: 'static>(
         &rows,
         true,
         false,
+        true,
     )
     .id(format!("{id_prefix}-hints-panel"))
     .absolute()

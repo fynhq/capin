@@ -20,7 +20,11 @@ impl Render for PinMenuView {
             .rounded(px(8.0))
             .bg(theme.menu)
             .border_1()
-            .border_color(theme.menu_border)
+            .border_color(if cfg!(target_os = "windows") {
+                rgba(0x00000000)
+            } else {
+                theme.menu_border
+            })
             .shadow(vec![
                 BoxShadow::new(px(0.0), px(6.0), hsla(0.0, 0.0, 0.0, 0.28)).blur_radius(px(18.0)),
             ])
