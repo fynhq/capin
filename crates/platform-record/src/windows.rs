@@ -8,16 +8,11 @@ use windows::Win32::Media::MediaFoundation::MFGetSystemTime;
 
 use core_record::{
     CURSOR_HIGHLIGHT_ALPHA, CURSOR_HIGHLIGHT_RADIUS, CursorHighlight, FRAME_RATE, FrameDecision,
-    FrameTimeline, PREFERRED_VIDEO_CODECS, RecordConfig, VideoCodec, paint_cursor_highlight_bgra,
-    video_bitrate,
+    FrameTimeline, RecordConfig, VideoCodec, paint_cursor_highlight_bgra,
 };
 use core_types::{CaptureTarget, PhysicalRect};
 use platform_capture::platform_backend;
 use windows_capture::capture::{CaptureControl, Context, GraphicsCaptureApiHandler};
-use windows_capture::encoder::{
-    AudioSettingsBuilder, ContainerSettingsBuilder, VideoEncoder, VideoSettingsBuilder,
-    VideoSettingsSubType,
-};
 use windows_capture::frame::Frame;
 use windows_capture::graphics_capture_api::InternalCaptureControl;
 use windows_capture::monitor::Monitor;
@@ -28,6 +23,8 @@ use windows_capture::settings::{
 use windows_capture::window::Window;
 
 use crate::Flags;
+
+mod encoder;
 
 #[derive(Clone, Copy, Debug)]
 enum Source {
@@ -325,28 +322,8 @@ fn create_encoder(
     width: u32,
     height: u32,
     output: &Path,
-) -> Result<(VideoEncoder, VideoCodec), String> {
-    let bitrate = video_bitrate(width, height);
-    let mut last_error = String::new();
-    for codec in PREFERRED_VIDEO_CODECS {
-        let subtype = match codec {
-            VideoCodec::Hevc => VideoSettingsSubType::HEVC,
-            VideoCodec::H264 => VideoSettingsSubType::H264,
-        };
-        match VideoEncoder::new(
-            VideoSettingsBuilder::new(width, height)
-                .sub_type(subtype)
-                .frame_rate(FRAME_RATE)
-                .bitrate(bitrate),
-            AudioSettingsBuilder::default().disabled(true),
-            ContainerSettingsBuilder::default(),
-            output,
-        ) {
-            Ok(encoder) => return Ok((encoder, codec)),
-            Err(error) => last_error = format!("{codec}: {error}"),
-        }
-    }
-    Err(last_error)
+) -> Result<(encoder::Encoder, VideoCodec, bool), String> {
+    encoder::create(width, height, output)
 }
 
 fn window_rect(hwnd: isize) -> Option<(i32, i32, u32, u32)> {
@@ -366,7 +343,7 @@ fn window_rect(hwnd: isize) -> Option<(i32, i32, u32, u32)> {
 }
 
 struct Recorder {
-    encoder: Option<VideoEncoder>,
+    encoder: Option<encoder::Encoder>,
     output_size: Option<(u32, u32)>,
     frame_front: Vec<u8>,
     frame_back: Vec<u8>,
@@ -514,13 +491,19 @@ impl GraphicsCaptureApiHandler for Recorder {
         }
 
         if self.encoder.is_none() {
-            let (encoder, codec) = match create_encoder(width, height, &self.flags.output) {
+            let (encoder, codec, quality) = match create_encoder(width, height, &self.flags.output)
+            {
                 Ok(created) => created,
                 Err(error) => {
                     self.flags.shared.fail(error.clone());
                     return Err(std::io::Error::other(error).into());
                 }
             };
+            if !quality {
+                self.flags
+                    .shared
+                    .warn("quality rate control is unavailable; recorded with a fixed bitrate");
+            }
             crate::note_codec_fallback(&self.flags.shared, codec);
             self.encoder = Some(encoder);
             self.output_size = Some((width, height));
@@ -528,7 +511,7 @@ impl GraphicsCaptureApiHandler for Recorder {
 
         let pts = (index as i64).saturating_mul(self.frame_ticks);
         if let Some(encoder) = self.encoder.as_mut()
-            && let Err(error) = encoder.send_frame_buffer(&self.frame_back, pts)
+            && let Err(error) = encoder.send(&self.frame_back, pts)
         {
             self.flags.shared.fail(error.to_string());
             capture_control.stop();

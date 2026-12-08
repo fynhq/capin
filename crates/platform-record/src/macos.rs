@@ -1,14 +1,15 @@
+use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
 use std::sync::mpsc::{SyncSender, sync_channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use block2::RcBlock;
 use core_record::{
     CURSOR_HIGHLIGHT_ALPHA, CURSOR_HIGHLIGHT_RADIUS, CursorHighlight, FRAME_RATE, FrameDecision,
-    FrameTimeline, PREFERRED_VIDEO_CODECS, RecordConfig, VideoCodec, paint_cursor_highlight_bgra,
-    video_bitrate,
+    FrameTimeline, PREFERRED_VIDEO_CODECS, RecordConfig, VIDEO_QUALITY, VideoCodec, bgra_to_nv12,
+    nv12_len, paint_cursor_highlight_bgra, peak_bitrate, video_bitrate,
 };
 use core_types::{CaptureTarget, PhysicalRect};
 use dispatch2::DispatchQueue;
@@ -16,25 +17,32 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AllocAnyThread, DefinedClass, Message, define_class, msg_send};
 use objc2_av_foundation::{
-    AVAssetWriter, AVAssetWriterInput, AVAssetWriterInputPixelBufferAdaptor, AVAssetWriterStatus,
-    AVFileTypeMPEG4, AVMediaTypeVideo, AVVideoAverageBitRateKey, AVVideoCodecKey, AVVideoCodecType,
-    AVVideoCodecTypeH264, AVVideoCodecTypeHEVC, AVVideoCompressionPropertiesKey, AVVideoHeightKey,
-    AVVideoMaxKeyFrameIntervalKey, AVVideoWidthKey,
+    AVAssetWriter, AVAssetWriterInput, AVAssetWriterStatus, AVFileTypeMPEG4, AVMediaTypeVideo,
 };
-use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
+use objc2_core_foundation::{
+    CFArray, CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect,
+    CGSize,
+};
 use objc2_core_graphics::{CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess};
-use objc2_core_media::{CMSampleBuffer, CMTime};
+use objc2_core_media::{CMSampleBuffer, CMTime, kCMVideoCodecType_H264, kCMVideoCodecType_HEVC};
 use objc2_core_video::{
-    CVPixelBuffer, CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow,
-    CVPixelBufferGetHeight, CVPixelBufferGetWidth, CVPixelBufferLockBaseAddress,
-    CVPixelBufferLockFlags, CVPixelBufferPool, CVPixelBufferUnlockBaseAddress,
-    kCVPixelBufferHeightKey, kCVPixelBufferPixelFormatTypeKey, kCVPixelBufferWidthKey,
-    kCVPixelFormatType_32BGRA,
+    CVPixelBuffer, CVPixelBufferGetBaseAddress, CVPixelBufferGetBaseAddressOfPlane,
+    CVPixelBufferGetBytesPerRow, CVPixelBufferGetBytesPerRowOfPlane, CVPixelBufferGetHeight,
+    CVPixelBufferGetWidth, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferPool,
+    CVPixelBufferUnlockBaseAddress, kCVPixelBufferHeightKey, kCVPixelBufferIOSurfacePropertiesKey,
+    kCVPixelBufferPixelFormatTypeKey, kCVPixelBufferWidthKey, kCVPixelFormatType_32BGRA,
+    kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
 };
 use objc2_foundation::{NSArray, NSDictionary, NSError, NSNumber, NSString, NSURL};
 use objc2_screen_capture_kit::{
     SCContentFilter, SCDisplay, SCShareableContent, SCStream, SCStreamConfiguration,
     SCStreamOutput, SCStreamOutputType, SCWindow,
+};
+use objc2_video_toolbox::{
+    VTCompressionSession, VTEncodeInfoFlags, VTSessionSetProperty,
+    kVTCompressionPropertyKey_AverageBitRate, kVTCompressionPropertyKey_DataRateLimits,
+    kVTCompressionPropertyKey_ExpectedFrameRate, kVTCompressionPropertyKey_MaxKeyFrameInterval,
+    kVTCompressionPropertyKey_Quality, kVTCompressionPropertyKey_RealTime,
 };
 use platform_capture::macos_sck_support as sck;
 
@@ -653,10 +661,68 @@ fn encode_loop(
 struct Writer {
     writer: Retained<AVAssetWriter>,
     input: Retained<AVAssetWriterInput>,
-    adaptor: Retained<AVAssetWriterInputPixelBufferAdaptor>,
+    session: Option<CFRetained<VTCompressionSession>>,
+    context: *mut VtContext,
+    source_attributes: Retained<NSDictionary<NSString, AnyObject>>,
     width: usize,
     height: usize,
+    nv12: Vec<u8>,
     last_pts_millis: i64,
+}
+
+struct VtContext {
+    input: Retained<AVAssetWriterInput>,
+    appending: Mutex<()>,
+    pending: Mutex<usize>,
+    settled: Condvar,
+    error: Mutex<Option<String>>,
+}
+
+impl VtContext {
+    fn fail(&self, message: String) {
+        if let Ok(mut slot) = self.error.lock()
+            && slot.is_none()
+        {
+            *slot = Some(message);
+        }
+    }
+
+    fn settle(&self) {
+        if let Ok(mut pending) = self.pending.lock() {
+            *pending = pending.saturating_sub(1);
+            self.settled.notify_all();
+        }
+    }
+
+    fn error(&self) -> Option<String> {
+        self.error.lock().ok().and_then(|slot| slot.clone())
+    }
+
+    fn pending(&self) -> usize {
+        self.pending.lock().map(|pending| *pending).unwrap_or(0)
+    }
+}
+
+unsafe extern "C-unwind" fn encoder_callback(
+    refcon: *mut c_void,
+    _source: *mut c_void,
+    status: i32,
+    flags: VTEncodeInfoFlags,
+    sample_buffer: *mut CMSampleBuffer,
+) {
+    let context = unsafe { &*(refcon as *const VtContext) };
+    if status != 0 {
+        context.fail(format!("the video encoder failed (error {status})"));
+    } else if !sample_buffer.is_null() && !flags.contains(VTEncodeInfoFlags::FrameDropped) {
+        let sample = unsafe { &*sample_buffer };
+        if let Ok(_guard) = context.appending.lock()
+            && unsafe { context.input.isReadyForMoreMediaData() }
+            && !unsafe { context.input.appendSampleBuffer(sample) }
+        {
+            context.fail("failed to append an encoded frame".to_owned());
+        }
+    }
+    context.settle();
 }
 
 impl Writer {
@@ -688,14 +754,10 @@ impl Writer {
         }
         .map_err(|error| format!("failed to create the movie writer: {}", ns_error(&error)))?;
 
-        let settings = video_settings(width, height, codec)?;
         let media_type = unsafe { AVMediaTypeVideo }
             .ok_or_else(|| "video media type is unavailable".to_owned())?;
         let input = unsafe {
-            AVAssetWriterInput::assetWriterInputWithMediaType_outputSettings(
-                media_type,
-                Some(&settings),
-            )
+            AVAssetWriterInput::assetWriterInputWithMediaType_outputSettings(media_type, None)
         };
         unsafe {
             input.setExpectsMediaDataInRealTime(true);
@@ -704,14 +766,6 @@ impl Writer {
             return Err("the movie writer rejected the video input".to_owned());
         }
         unsafe { writer.addInput(&input) };
-        let pixel_attributes = pixel_buffer_attributes(width, height);
-        let adaptor = unsafe {
-            AVAssetWriterInputPixelBufferAdaptor::initWithAssetWriterInput_sourcePixelBufferAttributes(
-                AVAssetWriterInputPixelBufferAdaptor::alloc(),
-                &input,
-                Some(&pixel_attributes),
-            )
-        };
         if !unsafe { writer.startWriting() } {
             let message = unsafe { writer.error() }
                 .map(|error| ns_error(&error))
@@ -720,71 +774,159 @@ impl Writer {
         }
         unsafe { writer.startSessionAtSourceTime(CMTime::new(0, 1000)) };
 
-        Ok(Self {
+        let source_attributes = pixel_buffer_attributes(width, height);
+        let context = Box::into_raw(Box::new(VtContext {
+            input: Retained::clone(&input),
+            appending: Mutex::new(()),
+            pending: Mutex::new(0),
+            settled: Condvar::new(),
+            error: Mutex::new(None),
+        }));
+        let attributes: &CFDictionary<NSString, AnyObject> = AsRef::as_ref(&*source_attributes);
+        let mut raw: *mut VTCompressionSession = std::ptr::null_mut();
+        let status = unsafe {
+            VTCompressionSession::create(
+                None,
+                width as i32,
+                height as i32,
+                codec_type(codec),
+                None,
+                Some(attributes.as_opaque()),
+                None,
+                Some(encoder_callback),
+                context as *mut c_void,
+                NonNull::from(&mut raw),
+            )
+        };
+        if status != 0 || raw.is_null() {
+            drop(unsafe { Box::from_raw(context) });
+            return Err(format!(
+                "failed to create the video encoder (error {status})"
+            ));
+        }
+        let session = unsafe { CFRetained::from_raw(NonNull::new_unchecked(raw)) };
+        let writer = Self {
             writer,
             input,
-            adaptor,
+            session: Some(session),
+            context,
+            source_attributes,
             width,
             height,
+            nv12: vec![0; nv12_len(width as u32, height as u32)],
             last_pts_millis: 0,
-        })
+        };
+        writer.configure();
+        Ok(writer)
+    }
+
+    fn configure(&self) {
+        let Some(session) = self.session.as_ref() else {
+            return;
+        };
+        let quality_status = set_number_property(
+            session,
+            unsafe { kVTCompressionPropertyKey_Quality },
+            CFNumber::new_f64(f64::from(VIDEO_QUALITY) / 100.0),
+        );
+        if quality_status != 0 {
+            set_number_property(
+                session,
+                unsafe { kVTCompressionPropertyKey_AverageBitRate },
+                CFNumber::new_i32(video_bitrate(self.width as u32, self.height as u32) as i32),
+            );
+        }
+        set_boolean_property(session, unsafe { kVTCompressionPropertyKey_RealTime }, true);
+        set_number_property(
+            session,
+            unsafe { kVTCompressionPropertyKey_ExpectedFrameRate },
+            CFNumber::new_i32(FRAME_RATE as i32),
+        );
+        set_number_property(
+            session,
+            unsafe { kVTCompressionPropertyKey_MaxKeyFrameInterval },
+            CFNumber::new_i32(FRAME_RATE as i32),
+        );
+        let bytes =
+            CFNumber::new_f64(f64::from(peak_bitrate(self.width as u32, self.height as u32)) / 8.0);
+        let seconds = CFNumber::new_f64(1.0);
+        let limits = CFArray::from_objects(&[&*bytes, &*seconds]);
+        unsafe {
+            VTSessionSetProperty(
+                session,
+                kVTCompressionPropertyKey_DataRateLimits,
+                Some(<CFArray<CFNumber> as AsRef<CFType>>::as_ref(&limits)),
+            )
+        };
     }
 
     fn append(&mut self, frame: &EncodedFrame) -> Result<(), String> {
         if frame.width != self.width || frame.height != self.height {
             return Err("the recording target changed size; stop and start again".to_owned());
         }
-        if !unsafe { self.input.isReadyForMoreMediaData() } {
-            return Ok(());
+        let Some(session) = self.session.as_ref() else {
+            return Err("the video encoder is not available".to_owned());
+        };
+        if !bgra_to_nv12(
+            &frame.data,
+            self.width as u32,
+            self.height as u32,
+            false,
+            &mut self.nv12,
+        ) {
+            return Err("the video frame does not match the recording size".to_owned());
         }
         let buffer = self.pixel_buffer()?;
         unsafe {
             if CVPixelBufferLockBaseAddress(&buffer, CVPixelBufferLockFlags::empty()) != 0 {
                 return Err("failed to lock the encoder pixel buffer".to_owned());
             }
-            let base = CVPixelBufferGetBaseAddress(&buffer) as *mut u8;
-            let row_bytes = CVPixelBufferGetBytesPerRow(&buffer);
-            if base.is_null() || row_bytes < self.width * 4 {
-                CVPixelBufferUnlockBaseAddress(&buffer, CVPixelBufferLockFlags::empty());
+            let copied = copy_planes(&buffer, &self.nv12, self.width, self.height);
+            CVPixelBufferUnlockBaseAddress(&buffer, CVPixelBufferLockFlags::empty());
+            if !copied {
                 return Err("the encoder pixel buffer is not writable".to_owned());
             }
-            for y in 0..self.height {
-                std::ptr::copy_nonoverlapping(
-                    frame.data.as_ptr().add(y * self.width * 4),
-                    base.add(y * row_bytes),
-                    self.width * 4,
-                );
-            }
-            CVPixelBufferUnlockBaseAddress(&buffer, CVPixelBufferLockFlags::empty());
         }
-        let appended = unsafe {
-            self.adaptor.appendPixelBuffer_withPresentationTime(
+
+        if let Ok(mut pending) = self.context_ref().pending.lock() {
+            *pending += 1;
+        }
+        let mut flags = VTEncodeInfoFlags::empty();
+        let status = unsafe {
+            session.encode_frame(
                 &buffer,
                 CMTime::new(frame.pts_millis.max(0), 1000),
+                CMTime::new(1, FRAME_RATE as i32),
+                None,
+                std::ptr::null_mut(),
+                &mut flags,
             )
         };
-        if !appended {
-            let message = unsafe { self.writer.error() }
-                .map(|error| ns_error(&error))
-                .unwrap_or_else(|| "unknown error".to_owned());
-            return Err(format!("failed to append a video frame: {message}"));
+        if status != 0 {
+            self.context_ref().settle();
+            return Err(format!("failed to encode a video frame (error {status})"));
         }
         self.last_pts_millis = self.last_pts_millis.max(frame.pts_millis);
         Ok(())
     }
 
     fn pixel_buffer(&self) -> Result<CFRetained<CVPixelBuffer>, String> {
+        let Some(session) = self.session.as_ref() else {
+            return Err("the video encoder is not available".to_owned());
+        };
         let mut raw: *mut CVPixelBuffer = std::ptr::null_mut();
-        let status = if let Some(pool) = unsafe { self.adaptor.pixelBufferPool() } {
+        let status = if let Some(pool) = unsafe { session.pixel_buffer_pool() } {
             unsafe { CVPixelBufferPool::create_pixel_buffer(None, &pool, NonNull::from(&mut raw)) }
         } else {
+            let attributes: &CFDictionary<NSString, AnyObject> =
+                AsRef::as_ref(&*self.source_attributes);
             unsafe {
                 objc2_core_video::CVPixelBufferCreate(
                     None,
                     self.width,
                     self.height,
-                    kCVPixelFormatType_32BGRA,
-                    None,
+                    kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                    Some(attributes.as_opaque()),
                     NonNull::from(&mut raw),
                 )
             }
@@ -796,7 +938,61 @@ impl Writer {
         Ok(unsafe { CFRetained::from_raw(pointer) })
     }
 
-    fn finish(self, final_pts_millis: i64) -> Result<(), String> {
+    fn context_ref(&self) -> &VtContext {
+        unsafe { &*self.context }
+    }
+
+    fn wait_pending(&self) -> Result<(), String> {
+        let context = self.context_ref();
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let mut pending = context
+            .pending
+            .lock()
+            .map_err(|_| "the video encoder lock was poisoned".to_owned())?;
+        while *pending > 0 {
+            let now = std::time::Instant::now();
+            if now >= deadline {
+                return Err("the video encoder did not finish in time".to_owned());
+            }
+            pending = context
+                .settled
+                .wait_timeout(pending, deadline - now)
+                .map_err(|_| "the video encoder lock was poisoned".to_owned())?
+                .0;
+        }
+        Ok(())
+    }
+
+    fn shutdown(&mut self) {
+        if let Some(session) = self.session.take() {
+            unsafe { session.invalidate() };
+        }
+        if !self.context.is_null() {
+            let context = std::mem::replace(&mut self.context, std::ptr::null_mut());
+            let pending = unsafe { (&*context).pending() };
+            let context = unsafe { Box::from_raw(context) };
+            if pending == 0 {
+                drop(context);
+            } else {
+                std::mem::forget(context);
+            }
+        }
+    }
+
+    fn finish(mut self, final_pts_millis: i64) -> Result<(), String> {
+        let Some(session) = self.session.as_ref() else {
+            return Err("the video encoder is not available".to_owned());
+        };
+        let complete_until = CMTime::new(self.last_pts_millis.max(final_pts_millis), 1000);
+        let status = unsafe { session.complete_frames(complete_until) };
+        if status != 0 {
+            return Err(format!("the video encoder did not drain (error {status})"));
+        }
+        self.wait_pending()?;
+        if let Some(error) = self.context_ref().error() {
+            return Err(error);
+        }
+        self.shutdown();
         if final_pts_millis > self.last_pts_millis {
             unsafe {
                 self.writer
@@ -822,6 +1018,67 @@ impl Writer {
     }
 }
 
+impl Drop for Writer {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+fn copy_planes(buffer: &CVPixelBuffer, nv12: &[u8], width: usize, height: usize) -> bool {
+    let luma = CVPixelBufferGetBaseAddressOfPlane(buffer, 0) as *mut u8;
+    let luma_stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0);
+    let chroma = CVPixelBufferGetBaseAddressOfPlane(buffer, 1) as *mut u8;
+    let chroma_stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 1);
+    if luma.is_null() || chroma.is_null() || luma_stride < width || chroma_stride < width {
+        return false;
+    }
+    let luma_len = width * height;
+    for row in 0..height {
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                nv12.as_ptr().add(row * width),
+                luma.add(row * luma_stride),
+                width,
+            );
+        }
+    }
+    for row in 0..height / 2 {
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                nv12.as_ptr().add(luma_len + row * width),
+                chroma.add(row * chroma_stride),
+                width,
+            );
+        }
+    }
+    true
+}
+
+fn set_boolean_property(session: &VTCompressionSession, key: &CFString, value: bool) -> i32 {
+    let value = CFBoolean::new(value);
+    unsafe {
+        VTSessionSetProperty(
+            session,
+            key,
+            Some(<CFBoolean as AsRef<CFType>>::as_ref(value)),
+        )
+    }
+}
+
+fn set_number_property(
+    session: &VTCompressionSession,
+    key: &CFString,
+    value: CFRetained<CFNumber>,
+) -> i32 {
+    unsafe {
+        VTSessionSetProperty(
+            session,
+            key,
+            Some(<CFNumber as AsRef<CFType>>::as_ref(&value)),
+        )
+    }
+}
+
 fn pixel_buffer_attributes(
     width: usize,
     height: usize,
@@ -829,12 +1086,19 @@ fn pixel_buffer_attributes(
     let format_key = string_key(unsafe { kCVPixelBufferPixelFormatTypeKey });
     let width_key = string_key(unsafe { kCVPixelBufferWidthKey });
     let height_key = string_key(unsafe { kCVPixelBufferHeightKey });
-    let format = NSNumber::new_u32(kCVPixelFormatType_32BGRA);
+    let surface_key = string_key(unsafe { kCVPixelBufferIOSurfacePropertiesKey });
+    let format = NSNumber::new_u32(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
     let width = NSNumber::new_usize(width);
     let height = NSNumber::new_usize(height);
+    let surface: Retained<NSDictionary<NSString, AnyObject>> = NSDictionary::from_slices(&[], &[]);
     NSDictionary::from_slices(
-        &[&*format_key, &*width_key, &*height_key],
-        &[any_ref(&*format), any_ref(&*width), any_ref(&*height)],
+        &[&*format_key, &*width_key, &*height_key, &*surface_key],
+        &[
+            any_ref(&*format),
+            any_ref(&*width),
+            any_ref(&*height),
+            any_ref(&*surface),
+        ],
     )
 }
 
@@ -842,47 +1106,11 @@ fn string_key(key: &objc2_core_foundation::CFString) -> Retained<NSString> {
     NSString::from_str(&key.to_string())
 }
 
-fn codec_type(codec: VideoCodec) -> Option<&'static AVVideoCodecType> {
-    unsafe {
-        match codec {
-            VideoCodec::Hevc => AVVideoCodecTypeHEVC,
-            VideoCodec::H264 => AVVideoCodecTypeH264,
-        }
+fn codec_type(codec: VideoCodec) -> u32 {
+    match codec {
+        VideoCodec::Hevc => kCMVideoCodecType_HEVC,
+        VideoCodec::H264 => kCMVideoCodecType_H264,
     }
-}
-
-fn video_settings(
-    width: usize,
-    height: usize,
-    codec: VideoCodec,
-) -> Result<Retained<NSDictionary<NSString, AnyObject>>, String> {
-    let codec = codec_type(codec).ok_or_else(|| format!("{codec} is unavailable"))?;
-    let bitrate = NSNumber::new_u32(video_bitrate(width as u32, height as u32));
-    let interval = NSNumber::new_u32(FRAME_RATE);
-    let compression = NSDictionary::from_slices(
-        &[
-            unsafe { AVVideoAverageBitRateKey }.unwrap(),
-            unsafe { AVVideoMaxKeyFrameIntervalKey }.unwrap(),
-        ],
-        &[any_ref(&*bitrate), any_ref(&*interval)],
-    );
-    let width = NSNumber::new_usize(width);
-    let height = NSNumber::new_usize(height);
-
-    Ok(NSDictionary::from_slices(
-        &[
-            unsafe { AVVideoCodecKey }.unwrap(),
-            unsafe { AVVideoWidthKey }.unwrap(),
-            unsafe { AVVideoHeightKey }.unwrap(),
-            unsafe { AVVideoCompressionPropertiesKey }.unwrap(),
-        ],
-        &[
-            any_ref(codec),
-            any_ref(&*width),
-            any_ref(&*height),
-            any_ref(&*compression),
-        ],
-    ))
 }
 
 fn any_ref(value: &impl Message) -> &AnyObject {

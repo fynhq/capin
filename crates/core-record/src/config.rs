@@ -2,10 +2,16 @@ use core_types::{CaptureTarget, PhysicalSize};
 use thiserror::Error;
 
 pub const FRAME_RATE: u32 = 30;
+pub const VIDEO_QUALITY: u32 = 65;
 
 pub fn video_bitrate(width: u32, height: u32) -> u32 {
     let bits = u64::from(width) * u64::from(height) * u64::from(FRAME_RATE) / 8;
     bits.clamp(2_000_000, 24_000_000) as u32
+}
+
+pub fn peak_bitrate(width: u32, height: u32) -> u32 {
+    let bits = u64::from(video_bitrate(width, height)) * 3 / 2;
+    bits.clamp(3_000_000, 36_000_000) as u32
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,6 +118,15 @@ mod tests {
         assert_eq!(super::video_bitrate(1280, 720), 3_456_000);
         assert_eq!(super::video_bitrate(3840, 2160), 24_000_000);
         assert_eq!(super::video_bitrate(160, 120), 2_000_000);
+    }
+
+    #[test]
+    fn peak_bitrate_caps_quality_mode_above_the_fallback_average() {
+        assert_eq!(super::peak_bitrate(1920, 1080), 11_664_000);
+        assert_eq!(super::peak_bitrate(1280, 720), 5_184_000);
+        assert_eq!(super::peak_bitrate(3840, 2160), 36_000_000);
+        assert_eq!(super::peak_bitrate(160, 120), 3_000_000);
+        assert_eq!(super::VIDEO_QUALITY, 65);
     }
 
     #[test]

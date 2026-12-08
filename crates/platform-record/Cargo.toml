@@ -43,8 +43,12 @@ objc2-av-foundation = { version = "0.3.2", default-features = false, features = 
 ] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = [
     "std",
+    "CFArray",
     "CFBase",
     "CFCGTypes",
+    "CFDictionary",
+    "CFNumber",
+    "CFString",
     "objc2",
 ] }
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = [
@@ -101,6 +105,17 @@ objc2-screen-capture-kit = { version = "0.3.2", default-features = false, featur
     "objc2-core-graphics",
     "objc2-core-media",
     "objc2-uniform-type-identifiers",
+] }
+objc2-video-toolbox = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "VTBase",
+    "VTCompressionProperties",
+    "VTCompressionSession",
+    "VTErrors",
+    "VTSession",
+    "objc2",
+    "objc2-core-media",
+    "objc2-core-video",
 ] }
 
 [lints]
