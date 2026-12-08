@@ -356,18 +356,25 @@ fn diagnostics_report(settings: &AppSettings) -> String {
     report
 }
 
-pub(super) fn settings_bounds(cx: &App) -> Bounds<Pixels> {
+pub(super) fn settings_bounds(cx: &App, preferred: Option<DisplayId>) -> Bounds<Pixels> {
     let settings = settings_state::get();
     let displays = cx.displays();
     let primary = cx.primary_display();
-    let display = settings
-        .settings_window_display
-        .and_then(|id| {
-            displays
-                .iter()
-                .find(|display| u64::from(display.id()) == id)
-                .cloned()
-        })
+    let preferred =
+        preferred.and_then(|id| displays.iter().find(|display| display.id() == id).cloned());
+    let saved = settings.settings_window_display.and_then(|id| {
+        displays
+            .iter()
+            .find(|display| u64::from(display.id()) == id)
+            .cloned()
+    });
+    let restore_frame = preferred
+        .as_ref()
+        .zip(saved.as_ref())
+        .map(|(preferred, saved)| preferred.id() == saved.id())
+        .unwrap_or(preferred.is_none());
+    let display = preferred
+        .or(saved)
         .or(primary)
         .or_else(|| displays.first().cloned());
     let Some(display) = display else {
@@ -380,7 +387,11 @@ pub(super) fn settings_bounds(cx: &App) -> Bounds<Pixels> {
     let available_width = (f32::from(visible.size.width) - 32.0).max(1.0);
     let available_height = (f32::from(visible.size.height) - 32.0).max(1.0);
     let (stored_width, stored_height, stored_origin) = match settings.settings_window_frame {
-        Some([left, top, width, height]) => (width, height, Some(point(px(left), px(top)))),
+        Some([left, top, width, height]) => (
+            width,
+            height,
+            restore_frame.then_some(point(px(left), px(top))),
+        ),
         None => (layout::WINDOW_WIDTH, layout::WINDOW_HEIGHT, None),
     };
     let width = stored_width

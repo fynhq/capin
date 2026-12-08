@@ -273,7 +273,13 @@ fn perform_pin_action(id: u64, action: PinMenuAction, cx: &mut App) {
             entity.update(cx, |view, cx| view.open_editor(cx));
         }
         PinMenuAction::Settings => {
-            crate::settings::open_settings(cx);
+            let display = window_handle
+                .update(cx, |_, window, cx| {
+                    window.display(cx).map(|display| display.id())
+                })
+                .ok()
+                .flatten();
+            crate::settings::open_settings_on(display, cx);
         }
         PinMenuAction::Through => {
             enable_click_through(id, &entity, window_handle, cx);

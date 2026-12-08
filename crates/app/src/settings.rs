@@ -630,13 +630,17 @@ fn start_permission_watch(cx: &mut Context<SettingsView>) {
 }
 
 pub fn open_settings(cx: &mut App) {
+    open_settings_on(None, cx);
+}
+
+pub fn open_settings_on(display: Option<DisplayId>, cx: &mut App) {
     if focus_settings_window(cx) {
         return;
     }
     if SETTINGS_TASK.with(|slot| slot.borrow().as_ref().is_some_and(|task| !task.is_ready())) {
         return;
     }
-    let bounds = general::settings_bounds(cx);
+    let bounds = general::settings_bounds(cx, display);
     let display_id = cx
         .displays()
         .into_iter()
