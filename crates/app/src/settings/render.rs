@@ -179,9 +179,6 @@ impl Render for SettingsView {
                     platform_window::set_macos_accessory_activation_policy();
                     let input = this.filename_input.clone();
                     this.commit_filename_template(&input, window, cx);
-                    let bounds = window.bounds();
-                    let display = window.display(cx).map(|display| u64::from(display.id()));
-                    super::save_window_state(this.section, bounds, display);
                     window.remove_window();
                     return;
                 }

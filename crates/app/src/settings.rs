@@ -558,21 +558,6 @@ fn select_section(
     cx.notify();
 }
 
-fn save_window_state(section: SettingsSection, bounds: Bounds<Pixels>, display: Option<u64>) {
-    let frame = [
-        f32::from(bounds.origin.x),
-        f32::from(bounds.origin.y),
-        f32::from(bounds.size.width),
-        f32::from(bounds.size.height),
-    ];
-    let section = section.code().to_owned();
-    settings_state::update(|settings| {
-        settings.settings_window_display = display;
-        settings.settings_window_frame = Some(frame);
-        settings.settings_section = section;
-    });
-}
-
 fn start_accent_watch(cx: &mut Context<SettingsView>) {
     cx.spawn(async move |this, cx| {
         loop {
@@ -650,6 +635,20 @@ fn cursor_display_id() -> Option<DisplayId> {
         .map(|monitor| DisplayId::new(monitor.id.raw()))
 }
 
+#[cfg(target_os = "windows")]
+fn windows_pin_placement(
+    display: DisplayId,
+    bounds: Bounds<Pixels>,
+) -> Option<(core_types::PhysicalRect, core_types::DpiScale)> {
+    let monitor = platform_capture::platform_backend()
+        .monitors()
+        .ok()?
+        .into_iter()
+        .find(|monitor| monitor.id.raw() == u64::from(display))?;
+    let physical = crate::ui::physical_window_rect(bounds, monitor.scale.get());
+    Some((physical, monitor.scale))
+}
+
 #[cfg(target_os = "macos")]
 fn cursor_display_id() -> Option<DisplayId> {
     None
@@ -662,13 +661,11 @@ pub fn open_settings_on(display: Option<DisplayId>, cx: &mut App) {
     if SETTINGS_TASK.with(|slot| slot.borrow().as_ref().is_some_and(|task| !task.is_ready())) {
         return;
     }
-    let bounds = general::settings_bounds(cx, display);
-    let display_id = cx
-        .displays()
-        .into_iter()
-        .find(|display| display.visible_bounds().contains(&bounds.center()))
-        .map(|display| display.id())
-        .or_else(|| cx.primary_display().map(|display| display.id()));
+    let placement = general::settings_placement(cx, display);
+    let bounds = placement.bounds;
+    let display_id = placement.display;
+    #[cfg(target_os = "windows")]
+    let pin = display_id.and_then(|display| windows_pin_placement(display, bounds));
     let language = settings_state::get().language;
     platform_window::set_macos_regular_activation_policy();
     let titlebar = custom_titlebar().then(|| TitlebarOptions {
@@ -697,7 +694,19 @@ pub fn open_settings_on(display: Option<DisplayId>, cx: &mut App) {
         cx,
         "settings",
         options,
-        |window, cx| {
+        move |window, cx| {
+            #[cfg(target_os = "windows")]
+            if let Some((physical, scale)) = pin {
+                if let Err(error) = platform_window::place_on_monitor(&*window, physical, scale) {
+                    log_warn!("settings", "failed to place settings window: {error}");
+                }
+                window.defer(cx, move |window, _| {
+                    if let Err(error) = platform_window::place_on_monitor(&*window, physical, scale)
+                    {
+                        log_warn!("settings", "failed to re-place settings window: {error}");
+                    }
+                });
+            }
             let view = cx.new(|cx| SettingsView::new(window, cx));
             let close_view = view.clone();
             window.on_window_should_close(cx, move |window, cx| {
@@ -706,12 +715,9 @@ pub fn open_settings_on(display: Option<DisplayId>, cx: &mut App) {
                     "settings window={} closing",
                     window.window_handle().window_id().as_u64()
                 );
-                let bounds = window.bounds();
-                let display = window.display(cx).map(|display| u64::from(display.id()));
                 close_view.update(cx, |this, cx| {
                     crate::hotkey::set_settings_recording(false);
                     commit_settings_inputs(this, window, cx);
-                    save_window_state(this.section, bounds, display);
                 });
                 let handle = window.window_handle();
                 crate::windows::unregister_settings_window(&handle);

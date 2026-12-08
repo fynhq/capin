@@ -356,68 +356,46 @@ fn diagnostics_report(settings: &AppSettings) -> String {
     report
 }
 
-pub(super) fn settings_bounds(cx: &App, preferred: Option<DisplayId>) -> Bounds<Pixels> {
-    let settings = settings_state::get();
+pub(super) struct SettingsPlacement {
+    pub(super) bounds: Bounds<Pixels>,
+    pub(super) display: Option<DisplayId>,
+}
+
+pub(super) fn settings_placement(cx: &App, preferred: Option<DisplayId>) -> SettingsPlacement {
     let displays = cx.displays();
-    let primary = cx.primary_display();
     let preferred =
         preferred.and_then(|id| displays.iter().find(|display| display.id() == id).cloned());
-    let saved = settings.settings_window_display.and_then(|id| {
-        displays
-            .iter()
-            .find(|display| u64::from(display.id()) == id)
-            .cloned()
-    });
-    let restore_frame = preferred
-        .as_ref()
-        .zip(saved.as_ref())
-        .map(|(preferred, saved)| preferred.id() == saved.id())
-        .unwrap_or(preferred.is_none());
     let display = preferred
-        .or(saved)
-        .or(primary)
+        .or_else(|| cx.primary_display())
         .or_else(|| displays.first().cloned());
     let Some(display) = display else {
-        return Bounds {
-            origin: point(px(80.0), px(80.0)),
-            size: size(px(layout::WINDOW_WIDTH), px(layout::WINDOW_HEIGHT)),
+        return SettingsPlacement {
+            bounds: Bounds {
+                origin: point(px(80.0), px(80.0)),
+                size: size(px(layout::WINDOW_WIDTH), px(layout::WINDOW_HEIGHT)),
+            },
+            display: None,
         };
     };
-    let visible = display.visible_bounds();
-    let available_width = (f32::from(visible.size.width) - 32.0).max(1.0);
-    let available_height = (f32::from(visible.size.height) - 32.0).max(1.0);
-    let (stored_width, stored_height, stored_origin) = match settings.settings_window_frame {
-        Some([left, top, width, height]) => (
-            width,
-            height,
-            restore_frame.then_some(point(px(left), px(top))),
-        ),
-        None => (layout::WINDOW_WIDTH, layout::WINDOW_HEIGHT, None),
-    };
-    let width = stored_width
+    SettingsPlacement {
+        bounds: centered_settings_bounds(display.visible_bounds()),
+        display: Some(display.id()),
+    }
+}
+
+const SETTINGS_MARGIN: f32 = 16.0;
+
+fn centered_settings_bounds(visible: Bounds<Pixels>) -> Bounds<Pixels> {
+    let available_width = (f32::from(visible.size.width) - SETTINGS_MARGIN * 2.0).max(1.0);
+    let available_height = (f32::from(visible.size.height) - SETTINGS_MARGIN * 2.0).max(1.0);
+    let width = layout::WINDOW_WIDTH
         .min(available_width)
         .max(layout::MIN_WIDTH.min(available_width));
-    let height = stored_height
+    let height = layout::WINDOW_HEIGHT
         .min(available_height)
         .max(layout::MIN_HEIGHT.min(available_height));
-    let left = f32::from(visible.origin.x);
-    let top = f32::from(visible.origin.y);
-    let default_x = left + (f32::from(visible.size.width) - width) / 2.0;
-    let default_y = top + (f32::from(visible.size.height) - height) / 2.0;
-    let x = stored_origin
-        .map(|origin| f32::from(origin.x))
-        .unwrap_or(default_x)
-        .clamp(
-            left + 8.0,
-            (left + f32::from(visible.size.width) - width - 8.0).max(left + 8.0),
-        );
-    let y = stored_origin
-        .map(|origin| f32::from(origin.y))
-        .unwrap_or(default_y)
-        .clamp(
-            top + 8.0,
-            (top + f32::from(visible.size.height) - height - 8.0).max(top + 8.0),
-        );
+    let x = f32::from(visible.origin.x) + (f32::from(visible.size.width) - width) / 2.0;
+    let y = f32::from(visible.origin.y) + (f32::from(visible.size.height) - height) / 2.0;
     Bounds {
         origin: point(px(x), px(y)),
         size: size(px(width), px(height)),
@@ -474,4 +452,34 @@ fn toggle_auto_start(view: &mut SettingsView, cx: &mut Context<SettingsView>) {
         }
     }
     cx.notify();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::centered_settings_bounds;
+    use gpui_kit::{Bounds, point, px, size};
+
+    #[test]
+    fn centers_the_default_settings_size_on_the_display() {
+        let bounds = centered_settings_bounds(Bounds {
+            origin: point(px(0.0), px(0.0)),
+            size: size(px(1920.0), px(1080.0)),
+        });
+        assert_eq!(f32::from(bounds.origin.x), 525.0);
+        assert_eq!(f32::from(bounds.origin.y), 220.0);
+        assert_eq!(f32::from(bounds.size.width), 870.0);
+        assert_eq!(f32::from(bounds.size.height), 640.0);
+    }
+
+    #[test]
+    fn shrinks_the_settings_window_to_fit_a_small_work_area() {
+        let bounds = centered_settings_bounds(Bounds {
+            origin: point(px(-1280.0), px(0.0)),
+            size: size(px(1280.0), px(560.0)),
+        });
+        assert_eq!(f32::from(bounds.size.width), 870.0);
+        assert_eq!(f32::from(bounds.size.height), 528.0);
+        assert_eq!(f32::from(bounds.origin.x), -1075.0);
+        assert_eq!(f32::from(bounds.origin.y), 16.0);
+    }
 }
