@@ -185,12 +185,13 @@ pub(crate) fn open_pin_menu(
         px(position_x.clamp(left, (right - width).max(left))),
         px(position_y.clamp(top, (bottom - height).max(top))),
     );
+    let bounds = Bounds {
+        origin,
+        size: size(px(width), px(height)),
+    };
     let options = crate::aux_window::popup_options(
         "capin-pin-menu",
-        Bounds {
-            origin,
-            size: size(px(width), px(height)),
-        },
+        bounds,
         display_id,
         true,
         pin_window_kind(),
@@ -204,6 +205,13 @@ pub(crate) fn open_pin_menu(
         options,
         move |window, cx| {
             let _ = apply_window_style(&*window, WindowStyle::PIN_MENU);
+            let theme = PinTheme::for_window(&*window, accent_hex);
+            crate::aux_window::place_card_window(
+                window,
+                bounds,
+                crate::theme::opaque(theme.menu),
+                cx,
+            );
             let view = cx.new(|cx| PinMenuView {
                 pin_id,
                 items,

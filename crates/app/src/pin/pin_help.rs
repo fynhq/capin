@@ -80,17 +80,19 @@ fn open(anchor: Bounds<Pixels>, display_id: Option<DisplayId>, image: bool, cx: 
         super::pin_window_kind(),
         crate::aux_window::transient_background(),
     );
+    let accent_hex = system_accent_hex().unwrap_or_else(|| crate::theme::fallback_accent(false));
     let task = crate::aux_window::open_window_with(
         cx,
         "pin",
         options,
         move |window, cx| {
             let _ = apply_window_style(&*window, WindowStyle::PIN_MENU);
+            let theme = ChromeTheme::for_window(&*window, Some(accent_hex));
+            crate::aux_window::place_card_window(window, bounds, theme.surface_strong, cx);
             let view = cx.new(|cx| PinHelpView {
                 rows,
                 width,
-                accent_hex: system_accent_hex()
-                    .unwrap_or_else(|| crate::theme::fallback_accent(false)),
+                accent_hex,
                 focus_handle: cx.focus_handle(),
                 _blur_subscription: None,
                 #[cfg(target_os = "windows")]

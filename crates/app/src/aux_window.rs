@@ -147,6 +147,29 @@ pub(crate) fn popup_options(
     }
 }
 
+pub(crate) fn place_card_window(
+    window: &mut Window,
+    bounds: Bounds<Pixels>,
+    frame_color: Rgba,
+    cx: &mut App,
+) {
+    crate::ui::align_client_to_bounds(&*window, bounds);
+    #[cfg(target_os = "windows")]
+    if transient_material_active() {
+        platform_window::set_native_border_color(
+            &*window,
+            (frame_color.r * 255.0).round() as u8,
+            (frame_color.g * 255.0).round() as u8,
+            (frame_color.b * 255.0).round() as u8,
+        );
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = frame_color;
+    window.defer(cx, move |window, _| {
+        crate::ui::align_client_to_bounds(window, bounds);
+    });
+}
+
 #[cfg(target_os = "windows")]
 pub(crate) fn update_window_drag(drag: Option<((i32, i32), (i32, i32))>, window: &mut Window) {
     if let Some((cursor, origin)) = drag

@@ -317,6 +317,17 @@ pub fn hide_native_border(window: &impl HasWindowHandle) {
     }
 }
 
+pub fn set_native_border_color(window: &impl HasWindowHandle, red: u8, green: u8, blue: u8) {
+    #[cfg(target_os = "windows")]
+    {
+        windows::set_native_border_color(window, red, green, blue);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (window, red, green, blue);
+    }
+}
+
 pub fn disable_native_shadow(window: &impl HasWindowHandle) {
     #[cfg(target_os = "windows")]
     {

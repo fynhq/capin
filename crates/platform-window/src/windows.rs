@@ -546,6 +546,26 @@ pub(super) fn set_cursor_hidden(hidden: bool) {
     }
 }
 
+pub(super) fn set_native_border_color(window: &impl HasWindowHandle, red: u8, green: u8, blue: u8) {
+    let Ok(handle) = window.window_handle() else {
+        return;
+    };
+    let RawWindowHandle::Win32(win32) = handle.as_raw() else {
+        return;
+    };
+    let hwnd = HWND(win32.hwnd.get() as *mut c_void);
+    let color: u32 = (u32::from(blue) << 16) | (u32::from(green) << 8) | u32::from(red);
+    // SAFETY: hwnd is live and the attribute pointer outlives the call.
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR,
+            &color as *const _ as *const c_void,
+            size_of::<u32>() as u32,
+        );
+    }
+}
+
 pub(super) fn hide_native_border(window: &impl HasWindowHandle) {
     let Ok(handle) = window.window_handle() else {
         return;
