@@ -222,7 +222,7 @@ mod imp {
                     crate::overlay::open_overlays(cx);
                 }
             }
-            MENU_SETTINGS => replace_windows(cx, crate::settings::open_settings),
+            MENU_SETTINGS => replace_windows(cx, crate::settings::open_settings_at_cursor),
             MENU_RELEASE_PINS => {
                 crate::pin::release_click_through(cx);
             }

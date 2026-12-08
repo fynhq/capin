@@ -633,6 +633,28 @@ pub fn open_settings(cx: &mut App) {
     open_settings_on(None, cx);
 }
 
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+pub fn open_settings_at_cursor(cx: &mut App) {
+    open_settings_on(cursor_display_id(), cx);
+}
+
+#[cfg(target_os = "windows")]
+fn cursor_display_id() -> Option<DisplayId> {
+    let (x, y) = platform_window::cursor_screen_position()?;
+    let point = core_types::PhysicalPoint::new(x, y);
+    platform_capture::platform_backend()
+        .monitors()
+        .ok()?
+        .into_iter()
+        .find(|monitor| monitor.bounds.contains(point))
+        .map(|monitor| DisplayId::new(monitor.id.raw()))
+}
+
+#[cfg(target_os = "macos")]
+fn cursor_display_id() -> Option<DisplayId> {
+    None
+}
+
 pub fn open_settings_on(display: Option<DisplayId>, cx: &mut App) {
     if focus_settings_window(cx) {
         return;
