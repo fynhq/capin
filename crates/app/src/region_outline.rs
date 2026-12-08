@@ -10,9 +10,14 @@ const BORDER_COLOR: u32 = 0xFF3B30;
 thread_local! {
     static OUTLINE: std::cell::RefCell<Option<(AnyWindowHandle, Entity<RegionOutline>)>> =
         const { std::cell::RefCell::new(None) };
+    static OUTLINE_TASK: std::cell::RefCell<Option<Task<()>>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 pub fn close(cx: &mut App) {
+    OUTLINE_TASK.with(|slot| {
+        slot.borrow_mut().take();
+    });
     let entry = OUTLINE.with(|slot| slot.borrow_mut().take());
     let Some((handle, view)) = entry else {
         return;
@@ -51,25 +56,30 @@ pub fn open(target: CaptureTarget, cx: &mut App) {
         WindowKind::PopUp,
         WindowBackgroundAppearance::Transparent,
     );
-    match gpui_kit::open_window(options, cx, move |window, cx| {
-        let visible = match apply_window_style(&*window, WindowStyle::CAPTURE_OUTLINE) {
-            Ok(()) => true,
-            Err(error) => {
-                crate::logging::log_error!("outline", "failed to style region outline: {error}");
-                false
-            }
-        };
-        hide_native_border(&*window);
-        let _ = platform_window::set_click_through(&*window, true);
-        cx.new(|_| RegionOutline { visible })
-    }) {
-        Ok((handle, view)) => {
+    let task = crate::aux_window::open_window_with(
+        cx,
+        "outline",
+        options,
+        move |window, cx| {
+            let visible = match apply_window_style(&*window, WindowStyle::CAPTURE_OUTLINE) {
+                Ok(()) => true,
+                Err(error) => {
+                    crate::logging::log_error!(
+                        "outline",
+                        "failed to style region outline: {error}"
+                    );
+                    false
+                }
+            };
+            hide_native_border(&*window);
+            let _ = platform_window::set_click_through(&*window, true);
+            cx.new(|_| RegionOutline { visible })
+        },
+        |handle, view, _cx| {
             OUTLINE.with(|slot| *slot.borrow_mut() = Some((handle, view)));
-        }
-        Err(error) => {
-            crate::logging::log_error!("outline", "failed to open region outline: {error}")
-        }
-    }
+        },
+    );
+    OUTLINE_TASK.with(|slot| *slot.borrow_mut() = Some(task));
 }
 
 fn target_rect(target: CaptureTarget) -> Option<(core_types::PhysicalRect, core_types::MonitorId)> {

@@ -67,40 +67,52 @@ pub fn open_session(region: CaptureRegion, first_frame: Arc<RgbaFrame>, cx: &mut
         crate::display::window_bounds_on_monitor(monitor, desktop_bounds)
     });
     let display_id = Some(DisplayId::new(region.monitor.raw()));
-    let preview = crate::control_bar::open(
-        "capin-scroll-preview",
-        preview_bounds(region, monitor.as_ref()),
-        display_id,
-        cx,
-        move |_window, cx, _| cx.new(ScrollPreview::new),
-    )
-    .ok();
-
-    match crate::control_bar::open(
-        "capin-scroll",
-        bounds,
-        display_id,
-        cx,
-        move |_window, cx, exclusion_ok| {
-            cx.new(|cx| {
-                ScrollView::new(
-                    region,
-                    frame_width,
-                    frame_height,
-                    stitcher,
-                    exclusion_ok,
-                    preview,
+    let preview_area = preview_bounds(region, monitor.as_ref());
+    cx.spawn(async move |cx| {
+        let preview = cx
+            .update(|cx| {
+                crate::control_bar::open(
+                    "capin-scroll-preview",
+                    preview_area,
+                    display_id,
                     cx,
+                    move |_window, cx, _| cx.new(ScrollPreview::new),
                 )
             })
-        },
-    ) {
-        Ok(_) => {}
-        Err(error) => {
-            crate::windows::close_capture_auxiliary(cx, cx.windows());
+            .await
+            .ok();
+
+        let opened = cx
+            .update(|cx| {
+                crate::control_bar::open(
+                    "capin-scroll",
+                    bounds,
+                    display_id,
+                    cx,
+                    move |_window, cx, exclusion_ok| {
+                        cx.new(|cx| {
+                            ScrollView::new(
+                                region,
+                                frame_width,
+                                frame_height,
+                                stitcher,
+                                exclusion_ok,
+                                preview,
+                                cx,
+                            )
+                        })
+                    },
+                )
+            })
+            .await;
+        if let Err(error) = opened {
+            cx.update(|cx| {
+                crate::windows::close_capture_auxiliary(cx, cx.windows());
+            });
             log_error!("scroll", "failed to open scroll bar: {error}");
         }
-    }
+    })
+    .detach();
 }
 
 enum StitchCommand {
@@ -596,14 +608,21 @@ impl ScrollView {
                 if let Some(frame) = this.finished_frame.take() {
                     cx.defer(move |cx| {
                         crate::windows::close_capture_auxiliary(cx, handles);
-                        if !crate::editor::open_long_capture_inline(
+                        let task = crate::editor::open_long_capture_inline(
                             frame,
                             monitor,
                             missed_frames,
                             cx,
-                        ) {
-                            log_error!("scroll", "failed to open the in-place long-capture editor");
-                        }
+                        );
+                        cx.spawn(async move |_cx| {
+                            if let Err(error) = task.await {
+                                log_error!(
+                                    "scroll",
+                                    "failed to open the in-place long-capture editor: {error}"
+                                );
+                            }
+                        })
+                        .detach();
                     });
                 } else {
                     this.finishing = false;

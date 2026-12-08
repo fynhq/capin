@@ -8,12 +8,12 @@ use platform_window::{WindowStyle, apply as apply_window_style, system_accent_he
 use crate::capture_panels::{hints_card, hints_panel_height, hints_panel_width};
 use crate::chrome_theme::ChromeTheme;
 use crate::i18n::{Language, t};
-use crate::logging::log_error;
 use crate::settings_state;
 use crate::shortcut_text;
 
 thread_local! {
     static PIN_HELP: RefCell<Option<AnyWindowHandle>> = const { RefCell::new(None) };
+    static PIN_HELP_TASK: RefCell<Option<Task<()>>> = const { RefCell::new(None) };
 }
 
 #[cfg(target_os = "windows")]
@@ -80,35 +80,43 @@ fn open(anchor: Bounds<Pixels>, display_id: Option<DisplayId>, image: bool, cx: 
         super::pin_window_kind(),
         crate::aux_window::transient_background(),
     );
-    match gpui_kit::open_window(options, cx, move |window, cx| {
-        let _ = apply_window_style(&*window, WindowStyle::PIN_MENU);
-        let view = cx.new(|cx| PinHelpView {
-            rows,
-            width,
-            accent_hex: system_accent_hex().unwrap_or_else(|| crate::theme::fallback_accent(false)),
-            focus_handle: cx.focus_handle(),
-            _blur_subscription: None,
-            #[cfg(target_os = "windows")]
-            drag: None,
-        });
-        let focus = view.read(cx).focus_handle.clone();
-        view.update(cx, |view, cx| {
-            view._blur_subscription = Some(cx.on_blur(&focus, window, |_, window, _| {
-                forget_help();
-                window.remove_window();
-            }));
-        });
-        window.defer(cx, move |window, cx| window.focus(&focus, cx));
-        view
-    }) {
-        Ok((handle, _)) => {
+    let task = crate::aux_window::open_window_with(
+        cx,
+        "pin",
+        options,
+        move |window, cx| {
+            let _ = apply_window_style(&*window, WindowStyle::PIN_MENU);
+            let view = cx.new(|cx| PinHelpView {
+                rows,
+                width,
+                accent_hex: system_accent_hex()
+                    .unwrap_or_else(|| crate::theme::fallback_accent(false)),
+                focus_handle: cx.focus_handle(),
+                _blur_subscription: None,
+                #[cfg(target_os = "windows")]
+                drag: None,
+            });
+            let focus = view.read(cx).focus_handle.clone();
+            view.update(cx, |view, cx| {
+                view._blur_subscription = Some(cx.on_blur(&focus, window, |_, window, _| {
+                    forget_help();
+                    window.remove_window();
+                }));
+            });
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
+            view
+        },
+        |handle, _, _cx| {
             PIN_HELP.with(|slot| *slot.borrow_mut() = Some(handle));
-        }
-        Err(error) => log_error!("pin", "failed to open pin help: {error}"),
-    }
+        },
+    );
+    PIN_HELP_TASK.with(|slot| *slot.borrow_mut() = Some(task));
 }
 
 pub(super) fn close(cx: &mut App) -> bool {
+    PIN_HELP_TASK.with(|slot| {
+        slot.borrow_mut().take();
+    });
     let handle = PIN_HELP.with(|slot| slot.borrow_mut().take());
     let Some(handle) = handle else {
         return false;
@@ -119,6 +127,9 @@ pub(super) fn close(cx: &mut App) -> bool {
 }
 
 fn forget_help() {
+    PIN_HELP_TASK.with(|slot| {
+        slot.borrow_mut().take();
+    });
     PIN_HELP.with(|slot| {
         slot.borrow_mut().take();
     });

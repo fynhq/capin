@@ -6,13 +6,14 @@ use platform_window::{WindowStyle, apply as apply_window_style};
 
 use crate::capture_panels::{hints_card, hints_panel_height, hints_panel_width};
 use crate::chrome_theme::ChromeTheme;
-use crate::logging::{log_error, log_warn};
+use crate::logging::log_warn;
 use crate::settings_state;
 
 use super::OverlayView;
 
 thread_local! {
     static OPEN_HINTS: RefCell<Option<OpenHints>> = const { RefCell::new(None) };
+    static OPEN_HINTS_TASK: RefCell<Option<Task<()>>> = const { RefCell::new(None) };
 }
 
 struct OpenHints {
@@ -94,23 +95,27 @@ pub(super) fn show(
         crate::aux_window::transient_background(),
     );
     let view_focus = owner_focus.clone();
-    match gpui_kit::open_window(options, cx, move |window, cx| {
-        if let Err(error) = apply_window_style(&*window, WindowStyle::HINTS) {
-            log_warn!("overlay", "failed to style hints window: {error}");
-        }
-        cx.new(|cx| HintsWindowView {
-            owner: owner.clone(),
-            owner_handle,
-            owner_focus: view_focus,
-            focus_handle: cx.focus_handle(),
-            theme,
-            rows,
-            width,
-            #[cfg(target_os = "windows")]
-            drag: None,
-        })
-    }) {
-        Ok((handle, _)) => {
+    let task = crate::aux_window::open_window_with(
+        cx,
+        "overlay",
+        options,
+        move |window, cx| {
+            if let Err(error) = apply_window_style(&*window, WindowStyle::HINTS) {
+                log_warn!("overlay", "failed to style hints window: {error}");
+            }
+            cx.new(|cx| HintsWindowView {
+                owner: owner.clone(),
+                owner_handle,
+                owner_focus: view_focus,
+                focus_handle: cx.focus_handle(),
+                theme,
+                rows,
+                width,
+                #[cfg(target_os = "windows")]
+                drag: None,
+            })
+        },
+        move |handle, _, _cx| {
             OPEN_HINTS.with(|slot| {
                 *slot.borrow_mut() = Some(OpenHints {
                     handle,
@@ -118,12 +123,15 @@ pub(super) fn show(
                     owner_focus,
                 });
             });
-        }
-        Err(error) => log_error!("overlay", "failed to open hints window: {error}"),
-    }
+        },
+    );
+    OPEN_HINTS_TASK.with(|slot| *slot.borrow_mut() = Some(task));
 }
 
 pub(super) fn close(cx: &mut App) {
+    OPEN_HINTS_TASK.with(|slot| {
+        slot.borrow_mut().take();
+    });
     let Some(state) = OPEN_HINTS.with(|slot| slot.borrow_mut().take()) else {
         return;
     };

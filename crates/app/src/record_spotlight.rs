@@ -13,9 +13,13 @@ use platform_window::{
 thread_local! {
     static SPOTLIGHT: RefCell<Option<(AnyWindowHandle, Entity<SpotlightView>)>> =
         const { RefCell::new(None) };
+    static SPOTLIGHT_TASK: RefCell<Option<Task<()>>> = const { RefCell::new(None) };
 }
 
 pub fn close(cx: &mut App) {
+    SPOTLIGHT_TASK.with(|slot| {
+        slot.borrow_mut().take();
+    });
     let entry = SPOTLIGHT.with(|slot| slot.borrow_mut().take());
     let Some((handle, view)) = entry else {
         return;
@@ -53,19 +57,21 @@ pub fn open(target: CaptureTarget, color: u32, cx: &mut App) {
         WindowBackgroundAppearance::Transparent,
     );
 
-    match gpui_kit::open_window(options, cx, move |window, cx| {
-        let _ = apply_window_style(&*window, WindowStyle::RECORD_HIGHLIGHT);
-        hide_native_border(&*window);
-        let _ = set_click_through(&*window, true);
-        cx.new(|cx| SpotlightView::new(area, scale, color, cx))
-    }) {
-        Ok((handle, view)) => {
+    let task = crate::aux_window::open_window_with(
+        cx,
+        "record",
+        options,
+        move |window, cx| {
+            let _ = apply_window_style(&*window, WindowStyle::RECORD_HIGHLIGHT);
+            hide_native_border(&*window);
+            let _ = set_click_through(&*window, true);
+            cx.new(|cx| SpotlightView::new(area, scale, color, cx))
+        },
+        |handle, view, _cx| {
             SPOTLIGHT.with(|slot| *slot.borrow_mut() = Some((handle, view)));
-        }
-        Err(error) => {
-            crate::logging::log_error!("record", "failed to open the demo cursor window: {error}")
-        }
-    }
+        },
+    );
+    SPOTLIGHT_TASK.with(|slot| *slot.borrow_mut() = Some(task));
 }
 
 struct SpotlightView {

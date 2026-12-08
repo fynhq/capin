@@ -25,17 +25,24 @@ impl PinView {
         let Some(bounds) = bounds else {
             return;
         };
-        if !crate::editor::open_pin_editor_overlay(
+        let task = crate::editor::open_pin_editor_overlay(
             self.id,
             frame,
             bounds,
             self.display,
             edit_state,
             cx,
-        ) {
-            let language = settings_state::get().language;
-            self.show_notice(t(language, "pin.edit_failed").to_owned(), cx);
-        }
+        );
+        let language = settings_state::get().language;
+        cx.spawn(async move |this, cx| {
+            if let Err(error) = task.await {
+                crate::logging::log_error!("pin", "failed to open editor: {error}");
+                let _ = this.update(cx, |this, cx| {
+                    this.show_notice(t(language, "pin.edit_failed").to_owned(), cx);
+                });
+            }
+        })
+        .detach();
     }
 
     pub(super) fn menu_items(&self, language: Language) -> Vec<(PinMenuAction, String)> {

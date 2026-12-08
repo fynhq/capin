@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -68,6 +68,8 @@ gpui_kit::actions!([WidenTarget, NarrowTarget]);
 
 thread_local! {
     static RETURN_APP_PID: Cell<Option<i32>> = const { Cell::new(None) };
+    static OPENING_OVERLAYS: Cell<bool> = const { Cell::new(false) };
+    static OPEN_OVERLAYS_TASK: RefCell<Option<Task<()>>> = const { RefCell::new(None) };
 }
 
 pub fn init(cx: &mut App) {
@@ -78,11 +80,15 @@ pub fn init(cx: &mut App) {
 }
 
 pub fn has_open_overlays() -> bool {
-    registry::has_live()
+    OPENING_OVERLAYS.with(Cell::get) || registry::has_live()
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 pub fn close_open_overlays(cx: &mut App) {
+    OPEN_OVERLAYS_TASK.with(|slot| {
+        slot.borrow_mut().take();
+    });
+    OPENING_OVERLAYS.with(|slot| slot.set(false));
     let handles = cx.windows();
     log_info!("overlay", "closing overlays ({} windows)", handles.len());
     platform_window::set_cursor_hidden(false);
@@ -414,21 +420,25 @@ pub fn open_overlays(cx: &mut App) {
         ));
     }
 
-    let mut opened = 0usize;
-    for (monitor, image, image_size, monitor_stream) in captures {
-        let window_bounds = logical_bounds(&monitor);
-        let expected_size = window_bounds.size;
-        let expected_scale = monitor.scale.get();
-        let options = overlay_options(monitor.id, window_bounds);
-        let placement = monitor.bounds;
-        let placement_scale = monitor.scale;
-        let session_monitor = monitor.id;
-        let session_bounds = monitor.bounds;
-        let session_windows = windows.clone();
-        let monitor_id = monitor.id.raw();
+    OPENING_OVERLAYS.with(|slot| slot.set(true));
+    let task = cx.spawn(async move |cx| {
+        let mut opened = 0usize;
+        for (monitor, image, image_size, monitor_stream) in captures {
+            let window_bounds = logical_bounds(&monitor);
+            let expected_size = window_bounds.size;
+            let expected_scale = monitor.scale.get();
+            let options = overlay_options(monitor.id, window_bounds);
+            let placement = monitor.bounds;
+            let placement_scale = monitor.scale;
+            let session_monitor = monitor.id;
+            let session_bounds = monitor.bounds;
+            let session_windows = windows.clone();
+            let monitor_id = monitor.id.raw();
 
-        cx.activate(true);
-        match gpui_kit::open_window(options, cx, move |window, cx| {
+            cx.update(|cx| cx.activate(true));
+            let opened_window = cx
+                .update(|cx| {
+                    gpui_kit::open_window(options, cx, move |window, cx| {
             if let Err(error) = apply_window_style(&*window, WindowStyle::OVERLAY) {
                 log_error!("overlay", "failed to style overlay: {error}");
             }
@@ -531,19 +541,25 @@ pub fn open_overlays(cx: &mut App) {
                 cx.activate(true);
             });
             view
-        }) {
-            Ok(_) => {
-                opened += 1;
+                    })
+                })
+                .await;
+            match opened_window {
+                Ok(_) => {
+                    opened += 1;
+                }
+                Err(error) => log_error!("overlay", "failed to open overlay: {error}"),
             }
-            Err(error) => log_error!("overlay", "failed to open overlay: {error}"),
         }
-    }
 
-    if opened == 0 {
-        log_error!("overlay", "no overlay windows could be opened");
-    } else {
-        log_info!("overlay", "opened {opened} overlay window(s)");
-    }
+        OPENING_OVERLAYS.with(|slot| slot.set(false));
+        if opened == 0 {
+            log_error!("overlay", "no overlay windows could be opened");
+        } else {
+            log_info!("overlay", "opened {opened} overlay window(s)");
+        }
+    });
+    OPEN_OVERLAYS_TASK.with(|slot| *slot.borrow_mut() = Some(task));
 }
 
 fn overlay_options(monitor: MonitorId, bounds: Bounds<Pixels>) -> WindowOptions {

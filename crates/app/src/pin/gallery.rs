@@ -131,7 +131,7 @@ fn pin_history_step(cx: &mut App) -> bool {
         pins.borrow()
             .values()
             .any(|state| state.content_hash == Some(current))
-    });
+    }) || pin_hash_pending(current);
     if !live && let Some(image) = crate::capture_history::find(current) {
         open_history_pin(image, cx);
         mark_walk();
@@ -164,7 +164,8 @@ fn pin_image(image: crate::capture_history::HistoryImage, cx: &mut App) {
             pins.borrow()
                 .values()
                 .any(|state| state.content_hash == Some(hash))
-        });
+        })
+        || pin_hash_pending(hash);
     if repeated {
         let behavior = settings_state::get().repeat_pin;
         if behavior == settings_state::RepeatPinBehavior::RestoreHistory
@@ -196,7 +197,7 @@ fn flash_existing_pin(hash: u64, cx: &mut App) -> bool {
             .map(|state| (state.entity.clone(), state.window))
     });
     let Some((entity, window)) = target else {
-        return false;
+        return pin_hash_pending(hash);
     };
     entity.update(cx, |view, cx| view.flash(cx));
     let _ = window.update(cx, |_, window, _| window.activate_window());

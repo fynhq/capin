@@ -11,7 +11,7 @@ use platform_window::{AutostartState, set_autostart, system_accent_hex};
 
 use crate::i18n::{Language, t};
 use crate::icons;
-use crate::logging::{log_error, log_info, log_warn};
+use crate::logging::{log_info, log_warn};
 use crate::settings_state::{
     self, AppSettings, DoubleClickAction, PinDoubleClickAction, RepeatPinBehavior, WINDOW_PADDINGS,
     WindowBackground,
@@ -37,6 +37,7 @@ use toast::SettingsToast;
 
 thread_local! {
     static PENDING_STATUS: RefCell<Option<String>> = const { RefCell::new(None) };
+    static SETTINGS_TASK: RefCell<Option<Task<()>>> = const { RefCell::new(None) };
 }
 
 fn watch_settings_activation(handle: AnyWindowHandle, cx: &mut App) {
@@ -632,6 +633,9 @@ pub fn open_settings(cx: &mut App) {
     if focus_settings_window(cx) {
         return;
     }
+    if SETTINGS_TASK.with(|slot| slot.borrow().as_ref().is_some_and(|task| !task.is_ready())) {
+        return;
+    }
     let bounds = general::settings_bounds(cx);
     let display_id = cx
         .displays()
@@ -663,34 +667,38 @@ pub fn open_settings(cx: &mut App) {
         ..Default::default()
     };
 
-    match gpui_kit::open_window(options, cx, |window, cx| {
-        let view = cx.new(|cx| SettingsView::new(window, cx));
-        let close_view = view.clone();
-        window.on_window_should_close(cx, move |window, cx| {
-            log_info!(
-                "settings",
-                "settings window={} closing",
-                window.window_handle().window_id().as_u64()
-            );
-            let bounds = window.bounds();
-            let display = window.display(cx).map(|display| u64::from(display.id()));
-            close_view.update(cx, |this, cx| {
-                crate::hotkey::set_settings_recording(false);
-                commit_settings_inputs(this, window, cx);
-                save_window_state(this.section, bounds, display);
+    let task = crate::aux_window::open_window_with(
+        cx,
+        "settings",
+        options,
+        |window, cx| {
+            let view = cx.new(|cx| SettingsView::new(window, cx));
+            let close_view = view.clone();
+            window.on_window_should_close(cx, move |window, cx| {
+                log_info!(
+                    "settings",
+                    "settings window={} closing",
+                    window.window_handle().window_id().as_u64()
+                );
+                let bounds = window.bounds();
+                let display = window.display(cx).map(|display| u64::from(display.id()));
+                close_view.update(cx, |this, cx| {
+                    crate::hotkey::set_settings_recording(false);
+                    commit_settings_inputs(this, window, cx);
+                    save_window_state(this.section, bounds, display);
+                });
+                let handle = window.window_handle();
+                crate::windows::unregister_settings_window(&handle);
+                if !crate::windows::has_open_settings(cx) {
+                    platform_window::set_macos_accessory_activation_policy();
+                }
+                true
             });
-            let handle = window.window_handle();
-            crate::windows::unregister_settings_window(&handle);
-            if !crate::windows::has_open_settings(cx) {
-                platform_window::set_macos_accessory_activation_policy();
-            }
-            true
-        });
-        let focus = view.read(cx).focus_handle.clone();
-        window.defer(cx, move |window, cx| window.focus(&focus, cx));
-        view
-    }) {
-        Ok((handle, view)) => {
+            let focus = view.read(cx).focus_handle.clone();
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
+            view
+        },
+        move |handle, view, cx| {
             log_info!(
                 "settings",
                 "opened settings window={} at={:.0},{:.0} size={:.0}x{:.0}",
@@ -704,9 +712,9 @@ pub fn open_settings(cx: &mut App) {
             let _ = handle.update(cx, |_, window, _| window.activate_window());
             cx.activate(true);
             watch_settings_activation(handle, cx);
-        }
-        Err(error) => log_error!("settings", "failed to open settings window: {error}"),
-    }
+        },
+    );
+    SETTINGS_TASK.with(|slot| *slot.borrow_mut() = Some(task));
 }
 
 #[cfg(target_os = "macos")]

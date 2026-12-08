@@ -1,4 +1,5 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::time::Instant;
 
 use super::*;
@@ -7,6 +8,30 @@ use crate::logging::log_debug;
 
 thread_local! {
     static RESTORE_IN_FLIGHT: Cell<bool> = const { Cell::new(false) };
+    static RESTORE_PENDING: Cell<usize> = const { Cell::new(0) };
+    static RESTORE_STARTED: Cell<Option<Instant>> = const { Cell::new(None) };
+    static PIN_PENDING_RESTORE: RefCell<HashSet<u64>> = RefCell::new(HashSet::new());
+}
+
+fn finish_restore_open(cx: &mut App) {
+    let remaining = RESTORE_PENDING.with(|pending| {
+        let next = pending.get().saturating_sub(1);
+        pending.set(next);
+        next
+    });
+    if remaining > 0 {
+        return;
+    }
+    RESTORE_IN_FLIGHT.with(|flag| flag.set(false));
+    crate::pin::refresh_clipboard_signatures(cx);
+    save_manifest();
+    if let Some(started) = RESTORE_STARTED.with(|started| started.take()) {
+        log_debug!(
+            "pin",
+            "restore completed duration_ms={}",
+            started.elapsed().as_millis()
+        );
+    }
 }
 
 enum RestoreContent {
@@ -130,6 +155,9 @@ fn image_dimensions(path: &Path) -> Option<PhysicalSize> {
 }
 
 fn apply_restore_plan(plan: RestorePlan, directory: &Path, started: Instant, cx: &mut App) {
+    let ready_count = plan.ready.len();
+    RESTORE_STARTED.with(|slot| slot.set(Some(started)));
+    RESTORE_PENDING.with(|pending| pending.set(ready_count));
     for planned in plan.ready {
         let PlannedPin {
             entry,
@@ -178,30 +206,247 @@ fn apply_restore_plan(plan: RestorePlan, directory: &Path, started: Instant, cx:
         }
     }
     DEFERRED_PINS.with(|pins| *pins.borrow_mut() = plan.deferred);
-    RESTORE_IN_FLIGHT.with(|flag| flag.set(false));
-    crate::pin::refresh_clipboard_signatures(cx);
-    save_manifest();
-    log_debug!(
-        "pin",
-        "restore completed duration_ms={}",
-        started.elapsed().as_millis()
-    );
+    if ready_count == 0 {
+        finish_restore_open(cx);
+    }
 }
 
 pub(crate) fn set_edit_state(id: u64, edit_state: PinEditState) {
-    PINS.with(|pins| {
-        if let Some(state) = pins.borrow_mut().get_mut(&id) {
-            state.edit_state = Some(edit_state);
+    let mut edit_state = Some(edit_state);
+    let applied = PINS.with(|pins| {
+        let mut pins = pins.borrow_mut();
+        if let Some(state) = pins.get_mut(&id) {
+            state.edit_state = edit_state.take();
+            true
+        } else {
+            false
         }
     });
+    if !applied && let Some(edit_state) = edit_state {
+        PIN_PENDING_EDIT_STATE.with(|pending| {
+            pending.borrow_mut().insert(id, edit_state);
+        });
+    }
 }
 
 pub(crate) fn set_export_padding(id: u64, padding: u32) {
-    PINS.with(|pins| {
-        if let Some(state) = pins.borrow_mut().get_mut(&id) {
+    let applied = PINS.with(|pins| {
+        let mut pins = pins.borrow_mut();
+        if let Some(state) = pins.get_mut(&id) {
             state.export_padding = padding;
+            true
+        } else {
+            false
         }
     });
+    if !applied {
+        PIN_PENDING_PADDING.with(|pending| {
+            pending.borrow_mut().insert(id, padding);
+        });
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn open_pin_inner(
+    content: PinContent,
+    id: Option<u64>,
+    bounds: Bounds<Pixels>,
+    zoom: f32,
+    opacity: f32,
+    click_through: bool,
+    existing_image: Option<PathBuf>,
+    persist: bool,
+    native_shadow: bool,
+    display_id: Option<DisplayId>,
+    defer_ocr: bool,
+    cx: &mut App,
+) -> Option<u64> {
+    let display_id = display_id.or_else(|| cx.primary_display().map(|display| display.id()));
+    let display = pin_open_display_bounds(cx, bounds, display_id);
+    let scale = pin_display::display_scale_for(display_id);
+    let (bounds, zoom) = fit_pin_to_display(&content, bounds, zoom, display, scale);
+    let values = Rc::new(RefCell::new(PinWindowState {
+        zoom,
+        opacity,
+        click_through,
+    }));
+    let view_values = values.clone();
+    let id = id.unwrap_or_else(next_pin_id);
+    let kind = content.kind();
+    let content_hash = content.hash();
+    let had_existing_image = existing_image.is_some();
+    let image_path = if let Some(path) = existing_image {
+        Some(path)
+    } else if let Some(frame) = content.frame() {
+        save_pin_image(id, frame)
+    } else {
+        None
+    };
+    let initial_ocr_path = image_path.clone();
+    let options = crate::aux_window::popup_options(
+        "capin-pin",
+        bounds,
+        display_id,
+        false,
+        pin_window_kind(),
+        WindowBackgroundAppearance::Transparent,
+    );
+
+    let content_for_view = content.clone();
+    let cleanup_path = image_path.clone();
+    if let Some(hash) = content_hash {
+        PIN_PENDING_HASHES.with(|pending| {
+            pending.borrow_mut().insert(id, hash);
+        });
+    }
+    if !persist {
+        PIN_PENDING_RESTORE.with(|pending| {
+            pending.borrow_mut().insert(id);
+        });
+    }
+    if !had_existing_image && let Some(path) = image_path.as_ref() {
+        PIN_PENDING_IMAGES.with(|images| {
+            images.borrow_mut().insert(id, path.clone());
+        });
+    }
+    let task = cx.spawn(async move |cx| {
+        let opened = cx
+            .update(|cx| {
+                gpui_kit::open_window(options, cx, move |window, cx| {
+                    let handle = window.window_handle();
+                    PIN_PENDING_WINDOWS.with(|windows| {
+                        windows.borrow_mut().insert(id, handle);
+                    });
+                    if let Err(error) = apply_window_style(&*window, WindowStyle::PIN) {
+                        log_error!("pin", "failed to style pin window: {error}");
+                    }
+                    if native_shadow {
+                        enable_native_shadow(&*window);
+                    } else {
+                        disable_native_shadow(&*window);
+                    }
+                    hide_native_border(&*window);
+                    crate::ui::align_client_to_bounds(&*window, bounds);
+                    if click_through && let Err(error) = set_click_through(&*window, true) {
+                        crate::logging::log_warn!("pin", "failed to enable click-through: {error}");
+                    }
+                    let view = cx.new(|cx| {
+                        PinView::new(
+                            id,
+                            content_for_view,
+                            display_id,
+                            view_values,
+                            initial_ocr_path,
+                            defer_ocr,
+                            cx,
+                        )
+                    });
+                    view.update(cx, |view, cx| {
+                        view.watch_close(window, cx);
+                        view.observe_appearance(window, cx);
+                        view.fit_display_to_size(
+                            window.scale_factor(),
+                            f32::from(bounds.size.width),
+                            f32::from(bounds.size.height),
+                            cx,
+                        );
+                    });
+                    window.defer(cx, move |window, _| {
+                        crate::ui::align_client_to_bounds(window, bounds)
+                    });
+                    view
+                })
+            })
+            .await;
+        match opened {
+            Ok((window, entity)) => {
+                log_info!(
+                    "pin",
+                    "opened pin={id} window={} at={:.0},{:.0} size={:.0}x{:.0} zoom={:.2}",
+                    window.window_id().as_u64(),
+                    f32::from(bounds.origin.x),
+                    f32::from(bounds.origin.y),
+                    f32::from(bounds.size.width),
+                    f32::from(bounds.size.height),
+                    zoom
+                );
+                cx.update(|cx| {
+                    let export_padding = PIN_PENDING_PADDING
+                        .with(|pending| pending.borrow_mut().remove(&id))
+                        .unwrap_or(0);
+                    let edit_state =
+                        PIN_PENDING_EDIT_STATE.with(|pending| pending.borrow_mut().remove(&id));
+                    PIN_PENDING_WINDOWS.with(|windows| {
+                        windows.borrow_mut().remove(&id);
+                    });
+                    PIN_PENDING_IMAGES.with(|images| {
+                        images.borrow_mut().remove(&id);
+                    });
+                    PIN_PENDING_HASHES.with(|pending| {
+                        pending.borrow_mut().remove(&id);
+                    });
+                    let view_for_release = entity.clone();
+                    let state = PinState {
+                        kind,
+                        entity,
+                        window,
+                        image_path,
+                        content_hash,
+                        bounds,
+                        values,
+                        native_shadow,
+                        display: display_id,
+                        edit_state,
+                        export_padding,
+                    };
+                    PINS.with(|pins| {
+                        pins.borrow_mut().insert(id, state);
+                    });
+                    view_for_release.update(cx, |view, _| view.release_frame_if_persisted());
+                    if persist {
+                        refresh_clipboard_signatures(cx);
+                        save_manifest();
+                    } else {
+                        PIN_PENDING_RESTORE.with(|pending| {
+                            pending.borrow_mut().remove(&id);
+                        });
+                        finish_restore_open(cx);
+                    }
+                });
+            }
+            Err(error) => {
+                log_error!("pin", "failed to open pin window: {error}");
+                PIN_PENDING_WINDOWS.with(|windows| {
+                    windows.borrow_mut().remove(&id);
+                });
+                PIN_PENDING_IMAGES.with(|images| {
+                    images.borrow_mut().remove(&id);
+                });
+                PIN_PENDING_HASHES.with(|pending| {
+                    pending.borrow_mut().remove(&id);
+                });
+                PIN_PENDING_PADDING.with(|pending| {
+                    pending.borrow_mut().remove(&id);
+                });
+                PIN_PENDING_EDIT_STATE.with(|pending| {
+                    pending.borrow_mut().remove(&id);
+                });
+                if !had_existing_image && let Some(path) = cleanup_path {
+                    let _ = std::fs::remove_file(path);
+                }
+                if !persist {
+                    PIN_PENDING_RESTORE.with(|pending| {
+                        pending.borrow_mut().remove(&id);
+                    });
+                    cx.update(finish_restore_open);
+                }
+            }
+        }
+    });
+    PIN_OPEN_TASKS.with(|tasks| {
+        tasks.borrow_mut().insert(id, task);
+    });
+    Some(id)
 }
 
 pub(crate) fn replace_image_with_edit_state(
@@ -274,11 +519,52 @@ pub(crate) fn close_pin(id: u64, cx: &mut App) {
 pub(super) fn close_pin_inner(id: u64, cx: &mut App, remove_window: bool) {
     pin_help::close(cx);
     close_pin_menu(cx);
+    let pending = PIN_OPEN_TASKS.with(|tasks| tasks.borrow_mut().remove(&id));
+    let was_restore = PIN_PENDING_RESTORE.with(|pending| pending.borrow_mut().remove(&id));
     let state = PINS.with(|pins| pins.borrow_mut().remove(&id));
     let Some(state) = state else {
-        log_warn!("pin", "close requested for missing pin={id}");
+        if pending.is_some() {
+            if let Some(handle) =
+                PIN_PENDING_WINDOWS.with(|windows| windows.borrow_mut().remove(&id))
+            {
+                let _ = handle.update(cx, |_, window, _| window.remove_window());
+            }
+            if let Some(path) = PIN_PENDING_IMAGES.with(|images| images.borrow_mut().remove(&id)) {
+                let _ = std::fs::remove_file(path);
+            }
+            PIN_PENDING_HASHES.with(|pending| {
+                pending.borrow_mut().remove(&id);
+            });
+            PIN_PENDING_PADDING.with(|pending| {
+                pending.borrow_mut().remove(&id);
+            });
+            PIN_PENDING_EDIT_STATE.with(|pending| {
+                pending.borrow_mut().remove(&id);
+            });
+            if was_restore {
+                finish_restore_open(cx);
+            }
+            log_info!("pin", "cancelled pending pin={id}");
+        } else {
+            log_warn!("pin", "close requested for missing pin={id}");
+        }
         return;
     };
+    PIN_PENDING_WINDOWS.with(|windows| {
+        windows.borrow_mut().remove(&id);
+    });
+    PIN_PENDING_IMAGES.with(|images| {
+        images.borrow_mut().remove(&id);
+    });
+    PIN_PENDING_HASHES.with(|pending| {
+        pending.borrow_mut().remove(&id);
+    });
+    PIN_PENDING_PADDING.with(|pending| {
+        pending.borrow_mut().remove(&id);
+    });
+    PIN_PENDING_EDIT_STATE.with(|pending| {
+        pending.borrow_mut().remove(&id);
+    });
     log_info!("pin", "closed pin={id} remove_window={remove_window}");
     state.entity.update(cx, |view, cx| view.release_image(cx));
     if remove_window {
@@ -469,12 +755,14 @@ pub(super) fn next_pin_id() -> u64 {
         .map(|duration| duration.as_millis() as u64)
         .unwrap_or_default();
     let mut id = millis.max(1);
-    PINS.with(|pins| {
-        while pins.borrow().contains_key(&id) {
-            id += 1;
+    loop {
+        let in_use = PINS.with(|pins| pins.borrow().contains_key(&id))
+            || PIN_OPEN_TASKS.with(|tasks| tasks.borrow().contains_key(&id));
+        if !in_use {
+            return id;
         }
-    });
-    id
+        id += 1;
+    }
 }
 
 pub(super) fn save_pin_image(id: u64, frame: &RgbaFrame) -> Option<PathBuf> {

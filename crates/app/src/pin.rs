@@ -53,8 +53,8 @@ pub(crate) use window::{
     set_edit_state, set_export_padding,
 };
 use window::{
-    close_pin_inner, next_pin_id, persist_rotated_image, save_manifest, save_pin_image,
-    schedule_manifest_save, set_state_click_through, update_bounds, update_bounds_without_save,
+    close_pin_inner, open_pin_inner, persist_rotated_image, schedule_manifest_save,
+    set_state_click_through, update_bounds, update_bounds_without_save,
 };
 
 use manifest::PersistedPin;
@@ -95,6 +95,15 @@ thread_local! {
     static PIN_CASCADE: Cell<u32> = const { Cell::new(0) };
     static PINS: RefCell<HashMap<u64, PinState>> = RefCell::new(HashMap::new());
     static PIN_MENU: RefCell<Option<AnyWindowHandle>> = const { RefCell::new(None) };
+    static PIN_MENU_TASK: RefCell<Option<Task<()>>> = const { RefCell::new(None) };
+    static PIN_OPEN_TASKS: RefCell<HashMap<u64, Task<()>>> = RefCell::new(HashMap::new());
+    static PIN_PENDING_PADDING: RefCell<HashMap<u64, u32>> = RefCell::new(HashMap::new());
+    static PIN_PENDING_EDIT_STATE: RefCell<HashMap<u64, PinEditState>> =
+        RefCell::new(HashMap::new());
+    static PIN_PENDING_IMAGES: RefCell<HashMap<u64, PathBuf>> = RefCell::new(HashMap::new());
+    static PIN_PENDING_WINDOWS: RefCell<HashMap<u64, AnyWindowHandle>> =
+        RefCell::new(HashMap::new());
+    static PIN_PENDING_HASHES: RefCell<HashMap<u64, u64>> = RefCell::new(HashMap::new());
     static MANIFEST_REVISION: Cell<u64> = const { Cell::new(0) };
     static LAST_PIN_TRIGGER: Cell<Option<u64>> = const { Cell::new(None) };
     static PIN_CLIPBOARD: Cell<Option<u64>> = const { Cell::new(None) };
@@ -282,141 +291,14 @@ struct PinState {
     export_padding: u32,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn open_pin_inner(
-    content: PinContent,
-    id: Option<u64>,
-    bounds: Bounds<Pixels>,
-    zoom: f32,
-    opacity: f32,
-    click_through: bool,
-    existing_image: Option<PathBuf>,
-    persist: bool,
-    native_shadow: bool,
-    display_id: Option<DisplayId>,
-    defer_ocr: bool,
-    cx: &mut App,
-) -> Option<u64> {
-    let display_id = display_id.or_else(|| cx.primary_display().map(|display| display.id()));
-    let display = pin_open_display_bounds(cx, bounds, display_id);
-    let scale = pin_display::display_scale_for(display_id);
-    let (bounds, zoom) = fit_pin_to_display(&content, bounds, zoom, display, scale);
-    let values = Rc::new(RefCell::new(PinWindowState {
-        zoom,
-        opacity,
-        click_through,
-    }));
-    let view_values = values.clone();
-    let id = id.unwrap_or_else(next_pin_id);
-    let kind = content.kind();
-    let content_hash = content.hash();
-    let had_existing_image = existing_image.is_some();
-    let image_path = if let Some(path) = existing_image {
-        Some(path)
-    } else if let Some(frame) = content.frame() {
-        save_pin_image(id, frame)
-    } else {
-        None
-    };
-    let initial_ocr_path = image_path.clone();
-    let options = crate::aux_window::popup_options(
-        "capin-pin",
-        bounds,
-        display_id,
-        false,
-        pin_window_kind(),
-        WindowBackgroundAppearance::Transparent,
-    );
-
-    let content_for_view = content.clone();
-    match gpui_kit::open_window(options, cx, move |window, cx| {
-        if let Err(error) = apply_window_style(&*window, WindowStyle::PIN) {
-            log_error!("pin", "failed to style pin window: {error}");
-        }
-        if native_shadow {
-            enable_native_shadow(&*window);
-        } else {
-            disable_native_shadow(&*window);
-        }
-        hide_native_border(&*window);
-        crate::ui::align_client_to_bounds(&*window, bounds);
-        if click_through && let Err(error) = set_click_through(&*window, true) {
-            crate::logging::log_warn!("pin", "failed to enable click-through: {error}");
-        }
-        let view = cx.new(|cx| {
-            PinView::new(
-                id,
-                content_for_view,
-                display_id,
-                view_values,
-                initial_ocr_path,
-                defer_ocr,
-                cx,
-            )
-        });
-        view.update(cx, |view, cx| {
-            view.watch_close(window, cx);
-            view.observe_appearance(window, cx);
-            view.fit_display_to_size(
-                window.scale_factor(),
-                f32::from(bounds.size.width),
-                f32::from(bounds.size.height),
-                cx,
-            );
-        });
-        window.defer(cx, move |window, _| {
-            crate::ui::align_client_to_bounds(window, bounds)
-        });
-        view
-    }) {
-        Ok((window, entity)) => {
-            log_info!(
-                "pin",
-                "opened pin={id} window={} at={:.0},{:.0} size={:.0}x{:.0} zoom={:.2}",
-                window.window_id().as_u64(),
-                f32::from(bounds.origin.x),
-                f32::from(bounds.origin.y),
-                f32::from(bounds.size.width),
-                f32::from(bounds.size.height),
-                zoom
-            );
-            let view_for_release = entity.clone();
-            let state = PinState {
-                kind,
-                entity,
-                window,
-                image_path,
-                content_hash,
-                bounds,
-                values,
-                native_shadow,
-                display: display_id,
-                edit_state: None,
-                export_padding: 0,
-            };
-            PINS.with(|pins| {
-                pins.borrow_mut().insert(id, state);
-            });
-            view_for_release.update(cx, |view, _| view.release_frame_if_persisted());
-            if persist {
-                refresh_clipboard_signatures(cx);
-                save_manifest();
-            }
-            Some(id)
-        }
-        Err(error) => {
-            log_error!("pin", "failed to open pin window: {error}");
-            if !had_existing_image && let Some(path) = image_path {
-                let _ = std::fs::remove_file(path);
-            }
-            None
-        }
-    }
-}
-
 pub(crate) fn refresh_clipboard_signatures(cx: &mut App) {
     PIN_CLIPBOARD.with(|slot| slot.set(clipboard_image_signature(cx)));
     PIN_CLIPBOARD_TEXT.with(|slot| slot.set(clipboard_text_signature(cx)));
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+fn pin_hash_pending(hash: u64) -> bool {
+    PIN_PENDING_HASHES.with(|pending| pending.borrow().values().any(|pending| *pending == hash))
 }
 
 struct PinTheme {

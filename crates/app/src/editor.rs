@@ -621,7 +621,7 @@ pub fn open_pin_editor_overlay(
     display_id: Option<DisplayId>,
     edit_state: Option<crate::pin::PinEditState>,
     cx: &mut App,
-) -> bool {
+) -> Task<Result<(), String>> {
     let (document, effects, shadow_always, display_padding, effects_scale) = match edit_state {
         Some(state) => (
             Some(state.document),
@@ -637,7 +637,7 @@ pub fn open_pin_editor_overlay(
         .or_else(|| cx.primary_display());
     let Some(display) = display else {
         log_error!("editor", "no display available for pin editing");
-        return false;
+        return Task::ready(Err("no display available for pin editing".to_owned()));
     };
     let display_bounds = display.bounds();
     let output_width = frame.width() as f32 + display_padding as f32 * 2.0;
@@ -676,7 +676,7 @@ pub fn open_long_capture_inline(
     monitor_id: MonitorId,
     missed_frames: u32,
     cx: &mut App,
-) -> bool {
+) -> Task<Result<(), String>> {
     let frame = Arc::new(frame);
     let language = settings_state::get().language;
     let notice = (missed_frames > 0).then(|| {
@@ -716,7 +716,7 @@ pub fn open_long_capture_inline(
             }
             None => {
                 log_error!("editor", "no display available for long capture");
-                return false;
+                return Task::ready(Err("no display available for long capture".to_owned()));
             }
         },
     };
@@ -779,7 +779,7 @@ fn open_inline_editor_window(
     pin_effects_scale: f32,
     notice: Option<String>,
     cx: &mut App,
-) -> bool {
+) -> Task<Result<(), String>> {
     let options = crate::aux_window::popup_options(
         "capin-editor-inline",
         window_bounds,
@@ -790,63 +790,66 @@ fn open_inline_editor_window(
     );
 
     cx.activate(true);
-    match gpui_kit::open_window(options, cx, move |window, cx| {
-        if let Err(error) = apply_window_style(&*window, WindowStyle::INLINE_EDITOR) {
-            log_error!("editor", "failed to style inline editor: {error}");
-        }
-        hide_native_border(&*window);
-        crate::ui::align_client_to_bounds(&*window, window_bounds);
-        let editor = cx.new(|cx| {
-            let mut editor = EditorView::new_inline(
-                frame,
-                None,
-                image_rect,
-                screen_origin,
-                initial_tool,
-                None,
-                pin_target,
-                zoomable,
-                document,
-                effects,
-                None,
-                cx,
-            );
-            editor.pin_shadow_always = pin_shadow_always;
-            editor.pin_effects_scale = pin_effects_scale.max(0.1);
-            if let Some(inline) = editor.inline.as_mut() {
-                inline.display = display_id;
-                if zoomable {
-                    inline.fit_area = Some(window_bounds.size);
-                }
+    cx.spawn(async move |cx| {
+        let opened = cx
+            .update(|cx| {
+                gpui_kit::open_window(options, cx, move |window, cx| {
+                    if let Err(error) = apply_window_style(&*window, WindowStyle::INLINE_EDITOR) {
+                        log_error!("editor", "failed to style inline editor: {error}");
+                    }
+                    hide_native_border(&*window);
+                    crate::ui::align_client_to_bounds(&*window, window_bounds);
+                    let editor = cx.new(|cx| {
+                        let mut editor = EditorView::new_inline(
+                            frame,
+                            None,
+                            image_rect,
+                            screen_origin,
+                            initial_tool,
+                            None,
+                            pin_target,
+                            zoomable,
+                            document,
+                            effects,
+                            None,
+                            cx,
+                        );
+                        editor.pin_shadow_always = pin_shadow_always;
+                        editor.pin_effects_scale = pin_effects_scale.max(0.1);
+                        if let Some(inline) = editor.inline.as_mut() {
+                            inline.display = display_id;
+                            if zoomable {
+                                inline.fit_area = Some(window_bounds.size);
+                            }
+                        }
+                        editor
+                    });
+                    if let Some(message) = notice {
+                        editor.update(cx, |this, cx| this.show_status(message, cx));
+                    }
+                    let focus = editor.read(cx).focus_handle.clone();
+                    register_view(&editor, window);
+                    editor.update(cx, |this, cx| {
+                        this.observe_appearance(window, cx);
+                        this.watch_close(window, cx);
+                    });
+                    window.defer(cx, move |window, cx| {
+                        crate::ui::align_client_to_bounds(window, window_bounds);
+                        window.focus(&focus, cx);
+                        window.activate_window();
+                    });
+                    cx.new(|_| EditorOverlayHost { editor })
+                })
+            })
+            .await;
+        match opened {
+            Ok(_) => Ok(()),
+            Err(error) => {
+                log_error!("editor", "failed to open inline editor: {error}");
+                Err(error.to_string())
             }
-            editor
-        });
-        if let Some(message) = notice {
-            editor.update(cx, |this, cx| this.show_status(message, cx));
         }
-        let focus = editor.read(cx).focus_handle.clone();
-        register_view(&editor, window);
-        editor.update(cx, |this, cx| {
-            this.observe_appearance(window, cx);
-            this.watch_close(window, cx);
-        });
-        window.defer(cx, move |window, cx| {
-            crate::ui::align_client_to_bounds(window, window_bounds);
-            window.focus(&focus, cx);
-            window.activate_window();
-        });
-        cx.new(|_| EditorOverlayHost { editor })
-    }) {
-        Ok((handle, _)) => {
-            let _ = handle.update(cx, |_, window, _| window.activate_window());
-            cx.activate(true);
-            true
-        }
-        Err(error) => {
-            log_error!("editor", "failed to open inline editor: {error}");
-            false
-        }
-    }
+    })
 }
 
 fn full_selection_bounds(

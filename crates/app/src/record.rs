@@ -128,7 +128,7 @@ pub fn start(target: CaptureTarget, cx: &mut App) -> bool {
     });
     let display_id = monitor_id.map(|id| DisplayId::new(id.raw()));
 
-    match crate::control_bar::open(
+    let task = crate::control_bar::open(
         "capin-record",
         bounds,
         display_id,
@@ -151,20 +151,25 @@ pub fn start(target: CaptureTarget, cx: &mut App) -> bool {
                 )
             })
         },
-    ) {
+    );
+    cx.spawn(async move |cx| match task.await {
         Ok(entity) => {
-            RECORD_WINDOW.with(|window| window.set(Some(entity.read(cx).window_handle)));
-            RECORD_BAR.with(|slot| *slot.borrow_mut() = Some(entity.downgrade()));
-            true
+            cx.update(|cx| {
+                RECORD_WINDOW.with(|window| window.set(Some(entity.read(cx).window_handle)));
+                RECORD_BAR.with(|slot| *slot.borrow_mut() = Some(entity.downgrade()));
+            });
         }
         Err(error) => {
             let _ = std::fs::remove_file(&cleanup_path);
-            crate::hotkey::set_recording_shortcuts(false);
-            crate::region_outline::close(cx);
+            cx.update(|cx| {
+                crate::hotkey::set_recording_shortcuts(false);
+                crate::region_outline::close(cx);
+            });
             log_error!("record", "failed to open recording bar: {error}");
-            false
         }
-    }
+    })
+    .detach();
+    true
 }
 
 struct RecordBar {

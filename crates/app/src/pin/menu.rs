@@ -126,12 +126,18 @@ pub(crate) fn is_pin_menu_open() -> bool {
 }
 
 fn forget_pin_menu() {
+    PIN_MENU_TASK.with(|slot| {
+        slot.borrow_mut().take();
+    });
     PIN_MENU.with(|slot| {
         slot.borrow_mut().take();
     });
 }
 
 pub(crate) fn close_pin_menu(cx: &mut App) {
+    PIN_MENU_TASK.with(|slot| {
+        slot.borrow_mut().take();
+    });
     let handle = PIN_MENU.with(|slot| slot.borrow_mut().take());
     if let Some(handle) = handle {
         log_info!(
@@ -192,28 +198,32 @@ pub(crate) fn open_pin_menu(
     );
     let accent_hex = system_accent_hex().unwrap_or_else(|| crate::theme::fallback_accent(false));
 
-    match gpui_kit::open_window(options, cx, move |window, cx| {
-        let _ = apply_window_style(&*window, WindowStyle::PIN_MENU);
-        let view = cx.new(|cx| PinMenuView {
-            pin_id,
-            items,
-            accent_hex,
-            selected: None,
-            focus_handle: cx.focus_handle(),
-            _blur_subscription: None,
-        });
-        let focus = view.read(cx).focus_handle.clone();
-        view.update(cx, |view, cx| {
-            view._blur_subscription = Some(cx.on_blur(&focus, window, move |_, window, _| {
-                log_info!("pin", "context menu closed pin={} reason=blur", pin_id);
-                forget_pin_menu();
-                window.remove_window();
-            }));
-        });
-        window.defer(cx, move |window, cx| window.focus(&focus, cx));
-        view
-    }) {
-        Ok((handle, _)) => {
+    let task = crate::aux_window::open_window_with(
+        cx,
+        "pin",
+        options,
+        move |window, cx| {
+            let _ = apply_window_style(&*window, WindowStyle::PIN_MENU);
+            let view = cx.new(|cx| PinMenuView {
+                pin_id,
+                items,
+                accent_hex,
+                selected: None,
+                focus_handle: cx.focus_handle(),
+                _blur_subscription: None,
+            });
+            let focus = view.read(cx).focus_handle.clone();
+            view.update(cx, |view, cx| {
+                view._blur_subscription = Some(cx.on_blur(&focus, window, move |_, window, _| {
+                    log_info!("pin", "context menu closed pin={} reason=blur", pin_id);
+                    forget_pin_menu();
+                    window.remove_window();
+                }));
+            });
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
+            view
+        },
+        move |handle, _, _cx| {
             log_info!(
                 "pin",
                 "context menu opened pin={} window={} items={} at={:.0},{:.0} size={:.0}x{:.0}",
@@ -226,9 +236,9 @@ pub(crate) fn open_pin_menu(
                 height
             );
             PIN_MENU.with(|slot| *slot.borrow_mut() = Some(handle));
-        }
-        Err(error) => log_error!("pin", "failed to open context menu pin={pin_id}: {error}"),
-    }
+        },
+    );
+    PIN_MENU_TASK.with(|slot| *slot.borrow_mut() = Some(task));
 }
 
 fn pin_handles(id: u64) -> Option<(Entity<PinView>, AnyWindowHandle)> {

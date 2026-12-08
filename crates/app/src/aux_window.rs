@@ -101,6 +101,28 @@ pub(crate) fn transient_material_active() -> bool {
 }
 
 #[allow(clippy::too_many_arguments)]
+pub(crate) fn open_window_with<V, F>(
+    cx: &mut App,
+    context: &'static str,
+    options: WindowOptions,
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+    on_open: F,
+) -> Task<()>
+where
+    V: Render + 'static,
+    F: FnOnce(AnyWindowHandle, Entity<V>, &mut App) + 'static,
+{
+    cx.spawn(async move |cx| {
+        let opened = cx
+            .update(|cx| gpui_kit::open_window(options, cx, build))
+            .await;
+        match opened {
+            Ok((handle, view)) => cx.update(|cx| on_open(handle, view, cx)),
+            Err(error) => crate::logging::log_error!(context, "failed to open window: {error}"),
+        }
+    })
+}
+
 pub(crate) fn popup_options(
     app_id: &'static str,
     bounds: Bounds<Pixels>,
