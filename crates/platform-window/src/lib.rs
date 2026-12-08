@@ -52,25 +52,6 @@ pub fn backdrop_supported(material: BackdropMaterial) -> bool {
     }
 }
 
-pub fn set_backdrop(
-    window: &impl HasWindowHandle,
-    material: BackdropMaterial,
-) -> Result<(), PlatformWindowError> {
-    #[cfg(target_os = "windows")]
-    {
-        windows::set_backdrop(window, material)
-    }
-    #[cfg(target_os = "macos")]
-    {
-        macos::set_backdrop(window, material)
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    {
-        let _ = (window, material);
-        Err(PlatformWindowError::UnsupportedPlatform)
-    }
-}
-
 pub fn trim_working_set() {
     #[cfg(target_os = "windows")]
     {

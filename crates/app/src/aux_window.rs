@@ -25,12 +25,10 @@ fn material_state() -> MaterialState {
     }
     let transparency = platform_window::transparency_allowed();
     #[cfg(target_os = "windows")]
-    let (settings, transient) = (
-        transparency
-            && platform_window::backdrop_supported(platform_window::BackdropMaterial::Mica),
-        transparency
-            && platform_window::backdrop_supported(platform_window::BackdropMaterial::Acrylic),
-    );
+    let material = transparency
+        && platform_window::backdrop_supported(platform_window::BackdropMaterial::Mica);
+    #[cfg(target_os = "windows")]
+    let (settings, transient) = (material, material);
     #[cfg(target_os = "macos")]
     let (settings, transient) = (transparency, transparency);
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
@@ -76,6 +74,14 @@ pub(crate) fn settings_material_active() -> bool {
 }
 
 pub(crate) fn transient_background() -> WindowBackgroundAppearance {
+    #[cfg(target_os = "windows")]
+    {
+        if transient_material_active() {
+            WindowBackgroundAppearance::MicaBackdrop
+        } else {
+            WindowBackgroundAppearance::Transparent
+        }
+    }
     #[cfg(target_os = "macos")]
     {
         if transient_material_active() {
@@ -84,7 +90,7 @@ pub(crate) fn transient_background() -> WindowBackgroundAppearance {
             WindowBackgroundAppearance::Transparent
         }
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         WindowBackgroundAppearance::Transparent
     }
@@ -92,22 +98,6 @@ pub(crate) fn transient_background() -> WindowBackgroundAppearance {
 
 pub(crate) fn transient_material_active() -> bool {
     material_state().transient
-}
-
-pub(crate) fn apply_transient_backdrop(window: &Window) {
-    #[cfg(target_os = "windows")]
-    {
-        if transient_material_active()
-            && let Err(error) =
-                platform_window::set_backdrop(window, platform_window::BackdropMaterial::Acrylic)
-        {
-            crate::logging::log_warn!("window", "failed to set acrylic backdrop: {error}");
-        }
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = window;
-    }
 }
 
 #[allow(clippy::too_many_arguments)]

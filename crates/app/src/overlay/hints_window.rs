@@ -98,7 +98,6 @@ pub(super) fn show(
         if let Err(error) = apply_window_style(&*window, WindowStyle::HINTS) {
             log_warn!("overlay", "failed to style hints window: {error}");
         }
-        crate::aux_window::apply_transient_backdrop(&*window);
         cx.new(|cx| HintsWindowView {
             owner: owner.clone(),
             owner_handle,

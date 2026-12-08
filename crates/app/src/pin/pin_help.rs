@@ -82,7 +82,6 @@ fn open(anchor: Bounds<Pixels>, display_id: Option<DisplayId>, image: bool, cx: 
     );
     match gpui_kit::open_window(options, cx, move |window, cx| {
         let _ = apply_window_style(&*window, WindowStyle::PIN_MENU);
-        crate::aux_window::apply_transient_backdrop(&*window);
         let view = cx.new(|cx| PinHelpView {
             rows,
             width,

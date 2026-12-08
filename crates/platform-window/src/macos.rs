@@ -33,13 +33,6 @@ pub(super) fn backdrop_supported(_material: BackdropMaterial) -> bool {
     true
 }
 
-pub(super) fn set_backdrop(
-    _window: &impl HasWindowHandle,
-    _material: BackdropMaterial,
-) -> Result<(), PlatformWindowError> {
-    Ok(())
-}
-
 pub(super) fn pictures_dir() -> Option<PathBuf> {
     home_dir().map(|home| home.join("Pictures"))
 }

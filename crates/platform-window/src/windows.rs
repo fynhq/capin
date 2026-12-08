@@ -7,10 +7,9 @@ use windows::Wdk::System::SystemServices::RtlGetVersion;
 use windows::Win32::Foundation::POINT as ScreenPoint;
 use windows::Win32::Foundation::{COLORREF, GlobalFree, HANDLE, HWND, RECT};
 use windows::Win32::Graphics::Dwm::{
-    DWM_SYSTEMBACKDROP_TYPE, DWM_WINDOW_CORNER_PREFERENCE, DWMNCRENDERINGPOLICY, DWMNCRP_DISABLED,
-    DWMNCRP_ENABLED, DWMSBT_MAINWINDOW, DWMSBT_TRANSIENTWINDOW, DWMWA_BORDER_COLOR,
-    DWMWA_COLOR_NONE, DWMWA_NCRENDERING_POLICY, DWMWA_SYSTEMBACKDROP_TYPE,
-    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DwmSetWindowAttribute,
+    DWM_WINDOW_CORNER_PREFERENCE, DWMNCRENDERINGPOLICY, DWMNCRP_DISABLED, DWMNCRP_ENABLED,
+    DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE,
+    DWMWCP_DONOTROUND, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{ClientToScreen, MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
 use windows::Win32::System::Com::CoTaskMemFree;
@@ -284,37 +283,6 @@ fn high_contrast_enabled() -> bool {
 
 pub(super) fn backdrop_supported(_material: BackdropMaterial) -> bool {
     windows_build_number() >= 22_621
-}
-
-pub(super) fn set_backdrop(
-    window: &impl HasWindowHandle,
-    material: BackdropMaterial,
-) -> Result<(), PlatformWindowError> {
-    if !backdrop_supported(material) {
-        return Err(PlatformWindowError::Platform {
-            operation: "SetWindowBackdrop",
-            message: "requires Windows 11 22H2 or later".to_owned(),
-        });
-    }
-    let handle = window.window_handle()?;
-    let RawWindowHandle::Win32(win32) = handle.as_raw() else {
-        return Err(PlatformWindowError::NotWin32);
-    };
-    let hwnd = HWND(win32.hwnd.get() as *mut c_void);
-    let backdrop = match material {
-        BackdropMaterial::Mica => DWMSBT_MAINWINDOW,
-        BackdropMaterial::Acrylic => DWMSBT_TRANSIENTWINDOW,
-    };
-    // SAFETY: hwnd is live and the DWM reads the value during this call.
-    unsafe {
-        DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_SYSTEMBACKDROP_TYPE,
-            &backdrop as *const _ as *const c_void,
-            size_of::<DWM_SYSTEMBACKDROP_TYPE>() as u32,
-        )
-    }
-    .map_err(|error| platform_error("SetWindowBackdrop", error))
 }
 
 pub(super) fn pictures_dir() -> Option<PathBuf> {
