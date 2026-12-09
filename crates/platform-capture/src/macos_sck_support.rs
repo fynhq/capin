@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
+use objc2_core_foundation::CGRect;
 use objc2_core_graphics::{CGEvent, CGEventSource, CGEventSourceStateID};
 use objc2_foundation::NSError;
 use objc2_screen_capture_kit::{SCDisplay, SCShareableContent, SCWindow};
@@ -165,17 +166,40 @@ pub fn display_scale(display: &SCDisplay) -> f64 {
 
 pub fn window_scale(window: &SCWindow, content: &SCShareableContent) -> Option<f64> {
     let frame = unsafe { window.frame() };
-    let center_x = frame.origin.x + frame.size.width / 2.0;
-    let center_y = frame.origin.y + frame.size.height / 2.0;
+    let displays = unsafe { content.displays() };
+    let mut best: Option<(f64, f64)> = None;
+    for display in displays.iter() {
+        let bounds = unsafe { display.frame() };
+        let overlap = overlap_area(&frame, &bounds);
+        if overlap <= 0.0 {
+            continue;
+        }
+        if best.is_none_or(|(area, _)| overlap > area) {
+            best = Some((overlap, display_scale(&display)));
+        }
+    }
+    best.map(|(_, scale)| scale)
+}
+
+pub fn main_display_scale(content: &SCShareableContent) -> Option<f64> {
     let displays = unsafe { content.displays() };
     displays
         .iter()
         .find(|display| {
-            let bounds = unsafe { display.frame() };
-            center_x >= bounds.origin.x
-                && center_y >= bounds.origin.y
-                && center_x <= bounds.origin.x + bounds.size.width
-                && center_y <= bounds.origin.y + bounds.size.height
+            let frame = unsafe { display.frame() };
+            frame.origin.x.abs() <= 1.0 && frame.origin.y.abs() <= 1.0
         })
         .map(|display| display_scale(&display))
+}
+
+fn overlap_area(a: &CGRect, b: &CGRect) -> f64 {
+    let width =
+        (a.origin.x + a.size.width).min(b.origin.x + b.size.width) - a.origin.x.max(b.origin.x);
+    let height =
+        (a.origin.y + a.size.height).min(b.origin.y + b.size.height) - a.origin.y.max(b.origin.y);
+    if width <= 0.0 || height <= 0.0 {
+        0.0
+    } else {
+        width * height
+    }
 }

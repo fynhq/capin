@@ -19,8 +19,8 @@ use objc2_core_video::{
 };
 use objc2_foundation::{NSArray, NSError};
 use objc2_screen_capture_kit::{
-    SCContentFilter, SCDisplay, SCScreenshotManager, SCShareableContent, SCStream,
-    SCStreamConfiguration, SCStreamOutput, SCStreamOutputType, SCWindow,
+    SCCaptureResolutionType, SCContentFilter, SCDisplay, SCScreenshotManager, SCShareableContent,
+    SCStream, SCStreamConfiguration, SCStreamOutput, SCStreamOutputType, SCWindow,
 };
 
 use core_capture::{CaptureError, Result};
@@ -35,7 +35,7 @@ fn supports_screenshot_manager() -> bool {
 pub(super) fn capture(target: CaptureTarget) -> Result<RgbaFrame> {
     let content = shareable_content()?;
     let filter = build_filter(&content, target)?;
-    let config = build_config(&content, target)?;
+    let config = build_config(&content, target, &filter)?;
     if supports_screenshot_manager() {
         capture_image(&filter, &config)
     } else {
@@ -275,8 +275,10 @@ fn build_filter(
 fn build_config(
     content: &SCShareableContent,
     target: CaptureTarget,
+    filter: &SCContentFilter,
 ) -> Result<Retained<SCStreamConfiguration>> {
     let config = unsafe { SCStreamConfiguration::new() };
+    let mut window_capture: Option<(u64, f64, f64, f64, &'static str)> = None;
     let (width, height, window) = match target {
         CaptureTarget::Monitor(id) => {
             let display = find_display(content, id.raw())?;
@@ -315,7 +317,8 @@ fn build_config(
             if frame.size.width < 1.0 || frame.size.height < 1.0 {
                 return Err(CaptureError::WindowNotFound(id));
             }
-            let scale = support::window_scale(&window, content).unwrap_or(1.0);
+            let (scale, source) = window_pixel_scale(filter, &window, content);
+            window_capture = Some((id.raw(), frame.size.width, frame.size.height, scale, source));
             (
                 (frame.size.width * scale).round().max(1.0) as usize,
                 (frame.size.height * scale).round().max(1.0) as usize,
@@ -328,6 +331,12 @@ fn build_config(
         return Err(CaptureError::EmptyRegion);
     }
 
+    let ignore_shadows =
+        window && config.respondsToSelector(objc2::sel!(setIgnoreShadowsSingleWindow:));
+    let ignore_clip =
+        window && config.respondsToSelector(objc2::sel!(setIgnoreGlobalClipSingleWindow:));
+    let resolution_best = config.respondsToSelector(objc2::sel!(setCaptureResolution:));
+
     unsafe {
         config.setWidth(width);
         config.setHeight(height);
@@ -338,11 +347,44 @@ fn build_config(
         config.setScalesToFit(true);
         config.setPreservesAspectRatio(true);
         config.setShouldBeOpaque(!window);
-        if window && config.respondsToSelector(objc2::sel!(setIgnoreShadowsSingleWindow:)) {
+        if ignore_shadows {
             config.setIgnoreShadowsSingleWindow(true);
         }
+        if ignore_clip {
+            config.setIgnoreGlobalClipSingleWindow(true);
+        }
+        if resolution_best {
+            config.setCaptureResolution(SCCaptureResolutionType::Best);
+        }
     }
+
+    if let Some((id, frame_width, frame_height, scale, source)) = window_capture {
+        crate::debug_log(&format!(
+            "window capture id={id} frame={frame_width:.1}x{frame_height:.1}pt scale={scale:.2} source={source} output={width}x{height} ignore_shadows={ignore_shadows} ignore_clip={ignore_clip} resolution_best={resolution_best}"
+        ));
+    }
+
     Ok(config)
+}
+
+fn window_pixel_scale(
+    filter: &SCContentFilter,
+    window: &SCWindow,
+    content: &SCShareableContent,
+) -> (f64, &'static str) {
+    if filter.respondsToSelector(objc2::sel!(pointPixelScale)) {
+        let scale = f64::from(unsafe { filter.pointPixelScale() });
+        if scale.is_finite() && scale > 0.0 {
+            return (scale, "filter");
+        }
+    }
+    if let Some(scale) = support::window_scale(window, content) {
+        return (scale, "display");
+    }
+    (
+        support::main_display_scale(content).unwrap_or(1.0),
+        "fallback",
+    )
 }
 
 fn own_windows(content: &SCShareableContent) -> Vec<Retained<SCWindow>> {

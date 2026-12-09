@@ -1,5 +1,20 @@
+use std::sync::OnceLock;
+
 use core_capture::CaptureBackend;
 use core_types::{PhysicalPoint, PhysicalRect, WindowId};
+
+static LOG_HOOK: OnceLock<fn(&str)> = OnceLock::new();
+
+pub fn set_log_hook(hook: fn(&str)) {
+    let _ = LOG_HOOK.set(hook);
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn debug_log(message: &str) {
+    if let Some(hook) = LOG_HOOK.get() {
+        hook(message);
+    }
+}
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 use core_capture::{CaptureError, MonitorInfo, WindowInfo};
