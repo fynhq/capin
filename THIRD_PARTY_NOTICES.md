@@ -7,7 +7,7 @@ The list covers the components used by the Windows and macOS binaries
 (568 packages in the union of all four shipped targets).
 A package may be present on only some platforms or architectures.
 
-Generated from Cargo.lock. Dependency-set fingerprint: 292f873ea786f28a37fc0a07cdace942ba6fde8d5c62bb4e884369fc0deede96.
+Generated from Cargo.lock. Dependency-set fingerprint: 0b1befedef8a259dccc39e9e0f04d88cdb0c57189898e9e001cae573af31b8f5.
 
 License expressions are shown as declared by the upstream package (usually
 SPDX syntax). Where a component is offered under several licenses, Capin
@@ -426,10 +426,10 @@ authoritative.
 | seahash | 4.1.0 | MIT | https://gitlab.redox-os.org/redox-os/seahash |
 | self_cell | 1.3.0 | Apache-2.0 OR GPL-2.0-only | https://github.com/Voultapher/self_cell |
 | semver | 1.0.28 | MIT OR Apache-2.0 | https://github.com/dtolnay/semver |
-| serde | 1.0.229 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
+| serde | 1.0.230 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
 | serde-saphyr | 1.3.0 | MIT OR Apache-2.0 | https://github.com/bourumir-wyngs/serde-saphyr |
-| serde_core | 1.0.229 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
-| serde_derive | 1.0.229 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
+| serde_core | 1.0.230 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
+| serde_derive | 1.0.230 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
 | serde_derive_internals | 0.30.0 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
 | serde_json | 1.0.157 | MIT OR Apache-2.0 | https://github.com/serde-rs/json |
 | serde_repr | 0.1.21 | MIT OR Apache-2.0 | https://github.com/dtolnay/serde-repr |
@@ -1066,7 +1066,7 @@ limitations under the License.
 
 ### LICENSE-MIT
 
-Used by: adler2 2.0.1, anyhow 1.0.105, async-channel 2.5.0, async-executor 1.14.1, async-fs 2.2.0, async-io 2.6.0, async-lock 3.5.0, async-net 2.0.0, async-process 2.5.0, async-signal 0.2.14, async-task 4.7.1, atomic-waker 1.1.2, blocking 1.7.0, concurrent-queue 2.5.0, displaydoc 0.2.7, dyn-clone 1.0.20, enumn 0.1.14, event-listener 5.4.2, event-listener-strategy 0.5.4, fastrand 2.5.0, flume 0.12.0, futures-lite 2.6.1, glam 0.30.10, glam 0.31.1, glam 0.32.1, glam 0.33.12, inventory 0.3.25, itoa 1.0.19, lazy_static 1.5.1, once_cell 1.21.4, parking 2.2.1, paste 1.0.15, pastey 0.1.1, pin-project 1.2.0, pin-project-internal 1.2.0, pin-project-lite 0.2.19, piper 0.2.5, polling 3.11.0, proc-macro-crate 3.5.0, proc-macro2 1.0.107, quote 1.0.47, ref-cast 1.0.27, ref-cast-impl 1.0.27, rustc-hash 2.1.3, rustix 1.1.6, rustversion 1.0.23, semver 1.0.28, serde 1.0.229, serde-saphyr 1.3.0, serde_core 1.0.229, serde_derive 1.0.229, serde_derive_internals 0.30.0, serde_json 1.0.157, serde_repr 0.1.21, smol 2.0.2, smol_str 0.3.7, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, unicode-ident 1.0.27, utf-8 0.7.6, utf8-zero 0.8.1, waker-fn 1.2.0, zed-font-kit 0.14.1-zed, zmij 1.0.23
+Used by: adler2 2.0.1, anyhow 1.0.105, async-channel 2.5.0, async-executor 1.14.1, async-fs 2.2.0, async-io 2.6.0, async-lock 3.5.0, async-net 2.0.0, async-process 2.5.0, async-signal 0.2.14, async-task 4.7.1, atomic-waker 1.1.2, blocking 1.7.0, concurrent-queue 2.5.0, displaydoc 0.2.7, dyn-clone 1.0.20, enumn 0.1.14, event-listener 5.4.2, event-listener-strategy 0.5.4, fastrand 2.5.0, flume 0.12.0, futures-lite 2.6.1, glam 0.30.10, glam 0.31.1, glam 0.32.1, glam 0.33.12, inventory 0.3.25, itoa 1.0.19, lazy_static 1.5.1, once_cell 1.21.4, parking 2.2.1, paste 1.0.15, pastey 0.1.1, pin-project 1.2.0, pin-project-internal 1.2.0, pin-project-lite 0.2.19, piper 0.2.5, polling 3.11.0, proc-macro-crate 3.5.0, proc-macro2 1.0.107, quote 1.0.47, ref-cast 1.0.27, ref-cast-impl 1.0.27, rustc-hash 2.1.3, rustix 1.1.6, rustversion 1.0.23, semver 1.0.28, serde 1.0.230, serde-saphyr 1.3.0, serde_core 1.0.230, serde_derive 1.0.230, serde_derive_internals 0.30.0, serde_json 1.0.157, serde_repr 0.1.21, smol 2.0.2, smol_str 0.3.7, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, unicode-ident 1.0.27, utf-8 0.7.6, utf8-zero 0.8.1, waker-fn 1.2.0, zed-font-kit 0.14.1-zed, zmij 1.0.23
 
 <pre>
 Permission is hereby granted, free of charge, to any
@@ -1667,7 +1667,7 @@ Apache License
 
 ### LICENSE-APACHE
 
-Used by: anyhow 1.0.105, dyn-clone 1.0.20, enumn 0.1.14, inventory 0.3.25, itoa 1.0.19, libc 0.2.191, mach2 0.6.0, paste 1.0.15, pastey 0.1.1, proc-macro2 1.0.107, quote 1.0.47, ref-cast 1.0.27, ref-cast-impl 1.0.27, rustc-hash 2.1.3, rustversion 1.0.23, ryu 1.0.23, semver 1.0.28, serde 1.0.229, serde-saphyr 1.3.0, serde_core 1.0.229, serde_derive 1.0.229, serde_derive_internals 0.30.0, serde_json 1.0.157, serde_repr 0.1.21, serde_urlencoded 0.7.1, sif-itree 0.4.1, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, unicode-ident 1.0.27, utf-8 0.7.6, utf8-zero 0.8.1
+Used by: anyhow 1.0.105, dyn-clone 1.0.20, enumn 0.1.14, inventory 0.3.25, itoa 1.0.19, libc 0.2.191, mach2 0.6.0, paste 1.0.15, pastey 0.1.1, proc-macro2 1.0.107, quote 1.0.47, ref-cast 1.0.27, ref-cast-impl 1.0.27, rustc-hash 2.1.3, rustversion 1.0.23, ryu 1.0.23, semver 1.0.28, serde 1.0.230, serde-saphyr 1.3.0, serde_core 1.0.230, serde_derive 1.0.230, serde_derive_internals 0.30.0, serde_json 1.0.157, serde_repr 0.1.21, serde_urlencoded 0.7.1, sif-itree 0.4.1, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, unicode-ident 1.0.27, utf-8 0.7.6, utf8-zero 0.8.1
 
 <pre>
 Apache License
