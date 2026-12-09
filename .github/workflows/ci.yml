@@ -207,6 +207,7 @@ jobs:
     if: github.ref_type == 'tag'
     needs: [quality, public-surface, platform-check]
     uses: ./.github/workflows/package.yml
+    secrets: inherit
     with:
       release: ${{ startsWith(github.ref_name, 'v') }}
 

@@ -286,6 +286,12 @@ jobs:
       MACOS_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_SIGNING_CERTIFICATE_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
+      - name: Require macOS signing certificate
+        if: hashFiles('.github/macos-signing.pem') != '' && env.MACOS_SIGNING_CERTIFICATE == ''
+        shell: bash
+        run: |
+          echo "::error::.github/macos-signing.pem is committed but MACOS_SIGNING_CERTIFICATE is unavailable; refusing to fall back to ad-hoc" >&2
+          exit 1
       - name: Import macOS signing certificate
         if: env.MACOS_SIGNING_CERTIFICATE != ''
         shell: bash
