@@ -122,10 +122,14 @@ pub(super) fn is_usable(entry: &PersistedPin, directory: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
     use super::{
         MAX_PERSISTED_PINS, PersistedPin, enforce_limit, is_usable, load, save,
         sort_restore_entries,
     };
+
+    static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
     fn entry(id: u64) -> PersistedPin {
         PersistedPin {
@@ -147,8 +151,9 @@ mod tests {
     }
 
     fn temp_dir() -> std::path::PathBuf {
+        let counter = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
         let directory = std::env::temp_dir().join(format!(
-            "capin-manifest-{}-{}",
+            "capin-manifest-{}-{}-{counter}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -173,6 +178,10 @@ mod tests {
         let mut entry = entry(42);
         entry.shadow = true;
         save(&directory, vec![entry.clone()]);
+        assert!(
+            directory.join("pins.json").exists(),
+            "manifest was not saved"
+        );
         let loaded = load(&directory);
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].id, 42);
