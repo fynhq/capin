@@ -63,6 +63,38 @@ pub(super) fn sort_restore_entries(entries: &mut [PersistedPin]) {
     entries.sort_by_key(|entry| std::cmp::Reverse(entry.id));
 }
 
+const CLIPBOARD_SIGNATURES_FILE: &str = "clipboard.json";
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub(super) struct ClipboardSignatures {
+    #[serde(default)]
+    pub(super) image: Option<u64>,
+    #[serde(default)]
+    pub(super) text: Option<u64>,
+}
+
+pub(super) fn load_clipboard_signatures(directory: &Path) -> Option<ClipboardSignatures> {
+    let path = directory.join(CLIPBOARD_SIGNATURES_FILE);
+    let text = std::fs::read_to_string(&path).ok()?;
+    match serde_json::from_str::<ClipboardSignatures>(&text) {
+        Ok(signatures) => Some(signatures),
+        Err(_) => {
+            crate::logging::log_warn!("pin", "clipboard signature state is corrupt; ignoring it");
+            None
+        }
+    }
+}
+
+pub(super) fn save_clipboard_signatures(directory: &Path, signatures: ClipboardSignatures) {
+    let path = directory.join(CLIPBOARD_SIGNATURES_FILE);
+    let Ok(text) = serde_json::to_string(&signatures) else {
+        return;
+    };
+    if let Err(error) = crate::persist::write_atomic(&path, text.as_bytes()) {
+        crate::logging::log_error!("pin", "failed to save clipboard signatures: {error}");
+    }
+}
+
 fn image_name(entry: &PersistedPin) -> Option<String> {
     entry
         .image
@@ -125,8 +157,8 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use super::{
-        MAX_PERSISTED_PINS, PersistedPin, enforce_limit, is_usable, load, save,
-        sort_restore_entries,
+        ClipboardSignatures, MAX_PERSISTED_PINS, PersistedPin, enforce_limit, is_usable, load,
+        load_clipboard_signatures, save, save_clipboard_signatures, sort_restore_entries,
     };
 
     static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -215,6 +247,30 @@ mod tests {
             std::fs::read(directory.join("pins.json.corrupt")).unwrap(),
             b"{not json"
         );
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn clipboard_signatures_round_trip() {
+        let directory = temp_dir();
+        save_clipboard_signatures(
+            &directory,
+            ClipboardSignatures {
+                image: Some(42),
+                text: None,
+            },
+        );
+        let loaded = load_clipboard_signatures(&directory).expect("persisted signatures");
+        assert_eq!(loaded.image, Some(42));
+        assert_eq!(loaded.text, None);
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn corrupt_clipboard_signatures_are_ignored() {
+        let directory = temp_dir();
+        std::fs::write(directory.join("clipboard.json"), b"{not json").unwrap();
+        assert!(load_clipboard_signatures(&directory).is_none());
         let _ = std::fs::remove_dir_all(directory);
     }
 

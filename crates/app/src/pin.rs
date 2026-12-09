@@ -292,8 +292,16 @@ struct PinState {
 }
 
 pub(crate) fn refresh_clipboard_signatures(cx: &mut App) {
-    PIN_CLIPBOARD.with(|slot| slot.set(clipboard_image_signature(cx)));
-    PIN_CLIPBOARD_TEXT.with(|slot| slot.set(clipboard_text_signature(cx)));
+    let image = clipboard_image_signature(cx);
+    let text = clipboard_text_signature(cx);
+    PIN_CLIPBOARD.with(|slot| slot.set(image));
+    PIN_CLIPBOARD_TEXT.with(|slot| slot.set(text));
+    if let Some(directory) = crate::paths::pins_dir() {
+        manifest::save_clipboard_signatures(
+            &directory,
+            manifest::ClipboardSignatures { image, text },
+        );
+    }
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]

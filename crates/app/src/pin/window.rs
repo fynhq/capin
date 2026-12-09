@@ -13,7 +13,7 @@ thread_local! {
     static PIN_PENDING_RESTORE: RefCell<HashSet<u64>> = RefCell::new(HashSet::new());
 }
 
-fn finish_restore_open(cx: &mut App) {
+fn finish_restore_open() {
     let remaining = RESTORE_PENDING.with(|pending| {
         let next = pending.get().saturating_sub(1);
         pending.set(next);
@@ -23,7 +23,6 @@ fn finish_restore_open(cx: &mut App) {
         return;
     }
     RESTORE_IN_FLIGHT.with(|flag| flag.set(false));
-    crate::pin::refresh_clipboard_signatures(cx);
     save_manifest();
     if let Some(started) = RESTORE_STARTED.with(|started| started.take()) {
         log_debug!(
@@ -57,6 +56,13 @@ pub(crate) fn restore(cx: &mut App) {
     let Some(directory) = crate::paths::pins_dir() else {
         return;
     };
+    match manifest::load_clipboard_signatures(&directory) {
+        Some(signatures) => {
+            PIN_CLIPBOARD.with(|slot| slot.set(signatures.image));
+            PIN_CLIPBOARD_TEXT.with(|slot| slot.set(signatures.text));
+        }
+        None => crate::pin::refresh_clipboard_signatures(cx),
+    }
     let entries = manifest::load(&directory);
     if entries.is_empty() {
         return;
@@ -207,7 +213,7 @@ fn apply_restore_plan(plan: RestorePlan, directory: &Path, started: Instant, cx:
     }
     DEFERRED_PINS.with(|pins| *pins.borrow_mut() = plan.deferred);
     if ready_count == 0 {
-        finish_restore_open(cx);
+        finish_restore_open();
     }
 }
 
@@ -410,7 +416,7 @@ pub(super) fn open_pin_inner(
                         PIN_PENDING_RESTORE.with(|pending| {
                             pending.borrow_mut().remove(&id);
                         });
-                        finish_restore_open(cx);
+                        finish_restore_open();
                     }
                 });
             }
@@ -438,7 +444,7 @@ pub(super) fn open_pin_inner(
                     PIN_PENDING_RESTORE.with(|pending| {
                         pending.borrow_mut().remove(&id);
                     });
-                    cx.update(finish_restore_open);
+                    cx.update(|_| finish_restore_open());
                 }
             }
         }
@@ -542,7 +548,7 @@ pub(super) fn close_pin_inner(id: u64, cx: &mut App, remove_window: bool) {
                 pending.borrow_mut().remove(&id);
             });
             if was_restore {
-                finish_restore_open(cx);
+                finish_restore_open();
             }
             log_info!("pin", "cancelled pending pin={id}");
         } else {
