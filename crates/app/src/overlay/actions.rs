@@ -29,6 +29,28 @@ fn prepare_pin_export(
     (display, hash, bytes)
 }
 
+fn log_capture_size(started: Instant, target_kind: &str, frame: &RgbaFrame, selected: &Selected) {
+    log_debug!(
+        "overlay",
+        "capture target={target_kind} duration_ms={} size={}x{} rect={}x{} scale={:.2}",
+        started.elapsed().as_millis(),
+        frame.width(),
+        frame.height(),
+        selected.rect.size.width,
+        selected.rect.size.height,
+        selected.scale
+    );
+}
+
+fn log_export_size(action: &str, frame: &RgbaFrame) {
+    log_debug!(
+        "overlay",
+        "{action} export size={}x{}",
+        frame.width(),
+        frame.height()
+    );
+}
+
 impl OverlayView {
     pub(super) fn begin_selection(
         &mut self,
@@ -158,13 +180,7 @@ impl OverlayView {
                     .map_err(|error| error.to_string())?
             }
         };
-        log_debug!(
-            "overlay",
-            "capture target={target_kind} duration_ms={} size={}x{}",
-            started.elapsed().as_millis(),
-            frame.width(),
-            frame.height()
-        );
+        log_capture_size(started, target_kind, &frame, selected);
         Ok(frame)
     }
 
@@ -378,6 +394,7 @@ impl OverlayView {
                         None => raw,
                     };
                     let hash = crate::capture_history::hash_frame(&output);
+                    log_export_size("copy", &output);
                     let bytes =
                         image_util::encode_png(&output).map_err(|error| error.to_string())?;
                     Ok::<_, String>((output, bytes, hash))
@@ -434,6 +451,7 @@ impl OverlayView {
                         None => raw,
                     };
                     let hash = crate::capture_history::hash_frame(&output);
+                    log_export_size("save", &output);
                     let path =
                         crate::storage::save_png(&output).map_err(|error| error.to_string())?;
                     Ok::<_, String>((path, hash))

@@ -60,6 +60,7 @@ pub fn init() {
         prune_old_files(&directory, date);
         let file = open_log_file(&directory, date);
         let _ = LOGGER.set(Mutex::new(Logger { file, date, level }));
+        platform_capture::set_log_hook(capture_hook);
 
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
@@ -113,6 +114,10 @@ pub fn write(level: Level, target: &str, message: &str) {
     {
         let _ = file.flush();
     }
+}
+
+fn capture_hook(message: &str) {
+    write(Level::Debug, "capture", message);
 }
 
 pub fn log_directory() -> PathBuf {

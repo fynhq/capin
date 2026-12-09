@@ -145,7 +145,7 @@ pub(super) fn render_inputs(
     };
     log_debug!(
         "editor",
-        "render_export mode={mode:?} duration_ms={} size={}x{}",
+        "render_export mode={mode:?} duration_ms={} size={}x{} scale={scale:.2}",
         started.elapsed().as_millis(),
         width,
         height
