@@ -30,7 +30,7 @@ rxing = { version = "0.9.4", default-features = false, features = [
 paddleocr_rs_onnx = "=0.2.8"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62.2", features = [
+windows = { version = "0.101.0", features = [
     "Foundation_Collections",
     "Graphics_Imaging",
     "Media_Ocr",
