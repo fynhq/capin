@@ -24,7 +24,10 @@ use objc2_core_foundation::{
     CGSize,
 };
 use objc2_core_graphics::{CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess};
-use objc2_core_media::{CMSampleBuffer, CMTime, kCMVideoCodecType_H264, kCMVideoCodecType_HEVC};
+use objc2_core_media::{
+    CMSampleBuffer, CMTime, CMVideoFormatDescription, CMVideoFormatDescriptionCreate,
+    kCMVideoCodecType_H264, kCMVideoCodecType_HEVC,
+};
 use objc2_core_video::{
     CVPixelBuffer, CVPixelBufferGetBaseAddress, CVPixelBufferGetBaseAddressOfPlane,
     CVPixelBufferGetBytesPerRow, CVPixelBufferGetBytesPerRowOfPlane, CVPixelBufferGetHeight,
@@ -782,8 +785,29 @@ impl Writer {
 
         let media_type = unsafe { AVMediaTypeVideo }
             .ok_or_else(|| "video media type is unavailable".to_owned())?;
+        let mut format_hint_raw: *const CMVideoFormatDescription = std::ptr::null();
+        let hint_status = unsafe {
+            CMVideoFormatDescriptionCreate(
+                None,
+                codec_type(codec),
+                width as i32,
+                height as i32,
+                None,
+                NonNull::from(&mut format_hint_raw),
+            )
+        };
+        if hint_status != 0 || format_hint_raw.is_null() {
+            return Err(format!(
+                "failed to create the {codec} format hint (error {hint_status})"
+            ));
+        }
+        let format_hint = unsafe { CFRetained::from_raw(NonNull::new_unchecked(format_hint_raw)) };
         let input = unsafe {
-            AVAssetWriterInput::assetWriterInputWithMediaType_outputSettings(media_type, None)
+            AVAssetWriterInput::assetWriterInputWithMediaType_outputSettings_sourceFormatHint(
+                media_type,
+                None,
+                Some(&*format_hint),
+            )
         };
         unsafe {
             input.setExpectsMediaDataInRealTime(true);
