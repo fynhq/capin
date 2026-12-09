@@ -295,6 +295,7 @@ impl RecordBar {
 
     fn start_recording(&mut self, cx: &mut Context<Self>) {
         let cursor_track = Arc::new(Mutex::new(CursorTrack::default()));
+        crate::logging::log_info!("record", "starting recorder");
         match Recorder::start_excluding_with_tracks(
             self.config.clone(),
             self.output.clone(),
@@ -313,6 +314,7 @@ impl RecordBar {
                 }
             }
             Err(error) => {
+                log_error!("record", "failed to start recording: {error}");
                 let _ = std::fs::remove_file(&self.output);
                 self.completed = true;
                 self.status = Some(format!("{}{}", t(self.language, "record.failed"), error));
@@ -334,6 +336,7 @@ impl RecordBar {
         };
         self.status = Some(match recorder.error() {
             Some(error) => {
+                log_error!("record", "recording failed: {error}");
                 let _ = std::fs::remove_file(&self.output);
                 format!("{}{}", t(self.language, "record.failed"), error)
             }
