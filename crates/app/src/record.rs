@@ -1,13 +1,14 @@
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use core_capture::{CaptureTarget, MonitorInfo};
-use core_record::{CursorHighlight, FRAME_RATE, RecordConfig};
+use core_record::{CursorHighlight, CursorTrack, FRAME_RATE, RecordConfig};
 use core_types::{PhysicalPoint, PhysicalRect};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use platform_capture::platform_backend;
-use platform_record::Recorder;
+use platform_record::{RecordTracks, Recorder};
 use platform_window::system_accent_hex;
 
 use crate::chrome_theme::ChromeTheme;
@@ -90,6 +91,7 @@ pub fn start(target: CaptureTarget, cx: &mut App) -> bool {
         return false;
     }
     log_info!("record", "recording requested for {:?}", target);
+    crate::record_sidecar::prune_orphans();
     let settings = settings_state::get();
     let (width, height) = platform_record::target_dimensions(target)
         .map(|size| (size.width, size.height))
@@ -176,6 +178,8 @@ struct RecordBar {
     output: PathBuf,
     window_handle: AnyWindowHandle,
     recorder: Option<Recorder>,
+    cursor_track: Option<Arc<Mutex<CursorTrack>>>,
+    created_at_ms: u64,
     config: RecordConfig,
     excluded: Vec<u64>,
     countdown_started: Instant,
@@ -218,6 +222,8 @@ impl RecordBar {
             output,
             window_handle,
             recorder: None,
+            cursor_track: None,
+            created_at_ms: 0,
             config,
             excluded,
             countdown_started: Instant::now(),
@@ -267,6 +273,7 @@ impl RecordBar {
                             this.completed = true;
                             this.stopping = false;
                             this.apply_final_status();
+                            this.finalize_sidecar();
                             if this.output_saved() {
                                 this.schedule_auto_close(cx);
                             }
@@ -287,9 +294,19 @@ impl RecordBar {
     }
 
     fn start_recording(&mut self, cx: &mut Context<Self>) {
-        match Recorder::start_excluding(self.config.clone(), self.output.clone(), &self.excluded) {
+        let cursor_track = Arc::new(Mutex::new(CursorTrack::default()));
+        match Recorder::start_excluding_with_tracks(
+            self.config.clone(),
+            self.output.clone(),
+            &self.excluded,
+            Some(RecordTracks {
+                cursor: Arc::clone(&cursor_track),
+            }),
+        ) {
             Ok(recorder) => {
                 self.recorder = Some(recorder);
+                self.cursor_track = Some(cursor_track);
+                self.created_at_ms = crate::record_sidecar::now_ms();
                 self.status = None;
                 if let Some(highlight) = self.config.cursor_highlight {
                     crate::record_spotlight::open(self.config.target, highlight.color, cx);
@@ -337,6 +354,29 @@ impl RecordBar {
         self.recorder
             .as_ref()
             .is_some_and(|recorder| recorder.error().is_none())
+    }
+
+    fn finalize_sidecar(&mut self) {
+        let Some(track) = self.cursor_track.take() else {
+            return;
+        };
+        if !self.output_saved() {
+            return;
+        }
+        let duration = self
+            .recorder
+            .as_ref()
+            .map_or(Duration::ZERO, Recorder::elapsed_active);
+        let track = track
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        crate::record_sidecar::write(
+            &self.output,
+            &self.config,
+            &track,
+            duration,
+            self.created_at_ms,
+        );
     }
 
     fn schedule_auto_close(&mut self, cx: &mut Context<Self>) {
@@ -414,13 +454,20 @@ impl RecordBar {
         if self.completed {
             return true;
         }
-        let Some(recorder) = self.recorder.as_mut() else {
+        if self.recorder.is_none() {
             let _ = std::fs::remove_file(&self.output);
             self.completed = true;
             return true;
-        };
+        }
         self.stopping = true;
-        recorder.stop_and_wait(timeout)
+        let finished = self
+            .recorder
+            .as_mut()
+            .is_some_and(|recorder| recorder.stop_and_wait(timeout));
+        if finished {
+            self.finalize_sidecar();
+        }
+        finished
     }
 
     fn close(&mut self, cx: &mut Context<Self>) {

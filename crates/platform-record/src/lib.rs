@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use core_record::{PREFERRED_VIDEO_CODECS, RecordConfig, VideoCodec};
+use core_record::{CursorTrack, PREFERRED_VIDEO_CODECS, RecordConfig, VideoCodec};
 use core_types::{CaptureTarget, PhysicalSize};
 use platform_capture::platform_backend;
 use thiserror::Error;
@@ -169,6 +169,11 @@ pub struct Recorder {
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
+#[derive(Clone)]
+pub struct RecordTracks {
+    pub cursor: Arc<Mutex<CursorTrack>>,
+}
+
 fn active_recorder() -> &'static Mutex<Option<Arc<Flags>>> {
     static ACTIVE: std::sync::OnceLock<Mutex<Option<Arc<Flags>>>> = std::sync::OnceLock::new();
     ACTIVE.get_or_init(|| Mutex::new(None))
@@ -223,13 +228,30 @@ pub fn wait_active(timeout: Duration) -> bool {
 
 impl Recorder {
     pub fn start(config: RecordConfig, output: PathBuf) -> Result<Self, RecorderError> {
-        Self::start_excluding(config, output, &[])
+        Self::start_excluding_with_tracks(config, output, &[], None)
     }
 
     pub fn start_excluding(
         config: RecordConfig,
         output: PathBuf,
         excluded_windows: &[u64],
+    ) -> Result<Self, RecorderError> {
+        Self::start_excluding_with_tracks(config, output, excluded_windows, None)
+    }
+
+    pub fn start_with_tracks(
+        config: RecordConfig,
+        output: PathBuf,
+        tracks: Option<RecordTracks>,
+    ) -> Result<Self, RecorderError> {
+        Self::start_excluding_with_tracks(config, output, &[], tracks)
+    }
+
+    pub fn start_excluding_with_tracks(
+        config: RecordConfig,
+        output: PathBuf,
+        excluded_windows: &[u64],
+        tracks: Option<RecordTracks>,
     ) -> Result<Self, RecorderError> {
         let dimensions = resolve_dimensions(&config)?;
         config.validate(dimensions)?;
@@ -240,15 +262,21 @@ impl Recorder {
         let temp = part_path(&output);
         let cleanup = temp.clone();
         let excluded = excluded_windows.to_vec();
+        let cursor_track = tracks.map(|tracks| tracks.cursor);
         if let Ok(mut active) = active_recorder().lock() {
             *active = Some(Arc::clone(&flags));
         }
         let thread = std::thread::Builder::new()
             .name("capin-record".to_owned())
             .spawn(move || {
-                if let Err(error) =
-                    platform_start(config, output, temp, excluded, Arc::clone(&thread_flags))
-                {
+                if let Err(error) = platform_start(
+                    config,
+                    output,
+                    temp,
+                    excluded,
+                    Arc::clone(&thread_flags),
+                    cursor_track,
+                ) {
                     let _ = std::fs::remove_file(&cleanup);
                     thread_flags.fail(error);
                 }
@@ -372,8 +400,9 @@ fn platform_start(
     temp: PathBuf,
     _excluded_windows: Vec<u64>,
     flags: Arc<Flags>,
+    cursor_track: Option<Arc<Mutex<CursorTrack>>>,
 ) -> Result<(), String> {
-    windows::start(config, output, temp, flags)
+    windows::start(config, output, temp, flags, cursor_track)
 }
 
 #[cfg(target_os = "macos")]
@@ -383,8 +412,9 @@ fn platform_start(
     temp: PathBuf,
     excluded_windows: Vec<u64>,
     flags: Arc<Flags>,
+    cursor_track: Option<Arc<Mutex<CursorTrack>>>,
 ) -> Result<(), String> {
-    macos::start(config, output, temp, excluded_windows, flags)
+    macos::start(config, output, temp, excluded_windows, flags, cursor_track)
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
@@ -394,6 +424,7 @@ fn platform_start(
     _temp: PathBuf,
     _excluded_windows: Vec<u64>,
     _flags: Arc<Flags>,
+    _cursor_track: Option<Arc<Mutex<CursorTrack>>>,
 ) -> Result<(), String> {
     Err(RecorderError::UnsupportedPlatform.to_string())
 }

@@ -7,8 +7,9 @@ use std::time::Duration;
 use windows::Win32::Media::MediaFoundation::MFGetSystemTime;
 
 use core_record::{
-    CURSOR_HIGHLIGHT_ALPHA, CURSOR_HIGHLIGHT_RADIUS, CursorHighlight, FRAME_RATE, FrameDecision,
-    FrameTimeline, RecordConfig, VideoCodec, paint_cursor_highlight_bgra,
+    CURSOR_HIGHLIGHT_ALPHA, CURSOR_HIGHLIGHT_RADIUS, CursorHighlight, CursorSample, CursorTrack,
+    FRAME_RATE, FrameDecision, FrameTimeline, RecordConfig, VideoCodec,
+    paint_cursor_highlight_bgra,
 };
 use core_types::{CaptureTarget, PhysicalRect};
 use platform_capture::platform_backend;
@@ -41,6 +42,7 @@ struct CaptureInfo {
     include_cursor: bool,
     cursor_highlight: Option<CursorHighlight>,
     cursor_space: CursorSpace,
+    cursor_track: Option<Arc<Mutex<CursorTrack>>>,
     shared: Arc<Flags>,
 }
 
@@ -158,6 +160,7 @@ pub(crate) fn start(
     output: PathBuf,
     temp: PathBuf,
     shared: Arc<Flags>,
+    cursor_track: Option<Arc<Mutex<CursorTrack>>>,
 ) -> Result<(), String> {
     if let CaptureTarget::Region(region) = config.target
         && (region.rect.size.width == 0 || region.rect.size.height == 0)
@@ -197,6 +200,7 @@ pub(crate) fn start(
                 include_cursor: config.include_cursor,
                 cursor_highlight: config.cursor_highlight,
                 cursor_space,
+                cursor_track: cursor_track.clone(),
                 shared,
             };
             spawn_monitor(monitor, info)
@@ -218,6 +222,7 @@ pub(crate) fn start(
                 include_cursor: config.include_cursor,
                 cursor_highlight: config.cursor_highlight,
                 cursor_space,
+                cursor_track: cursor_track.clone(),
                 shared,
             };
             spawn_monitor(monitor, info)
@@ -239,6 +244,7 @@ pub(crate) fn start(
                 include_cursor: config.include_cursor,
                 cursor_highlight: config.cursor_highlight,
                 cursor_space,
+                cursor_track: cursor_track.clone(),
                 shared,
             };
             spawn_window(window, info)
@@ -353,6 +359,7 @@ struct Recorder {
     timeline: FrameTimeline,
     flags: CaptureInfo,
     cursor_trace: Option<Arc<CursorTrace>>,
+    track_cursor: bool,
 }
 
 impl GraphicsCaptureApiHandler for Recorder {
@@ -361,10 +368,10 @@ impl GraphicsCaptureApiHandler for Recorder {
 
     fn new(ctx: Context<Self::Flags>) -> Result<Self, Self::Error> {
         ctx.flags.shared.restart_started();
-        let cursor_trace = ctx
-            .flags
-            .cursor_highlight
-            .map(|_| CursorTrace::start(Arc::clone(&ctx.flags.shared)));
+        let track_cursor = ctx.flags.cursor_track.is_some()
+            && (ctx.flags.include_cursor || ctx.flags.cursor_highlight.is_some());
+        let cursor_trace = (ctx.flags.cursor_highlight.is_some() || track_cursor)
+            .then(|| CursorTrace::start(Arc::clone(&ctx.flags.shared)));
         Ok(Self {
             encoder: None,
             output_size: None,
@@ -376,6 +383,7 @@ impl GraphicsCaptureApiHandler for Recorder {
             timeline: FrameTimeline::new(),
             flags: ctx.flags,
             cursor_trace,
+            track_cursor,
         })
     }
 
@@ -468,13 +476,16 @@ impl GraphicsCaptureApiHandler for Recorder {
         self.packed = packed;
 
         let highlight = self.flags.cursor_highlight;
-        let cursor = highlight.and_then(|_| {
+        let wants_cursor = highlight.is_some() || self.track_cursor;
+        let cursor = if wants_cursor {
             self.cursor_trace
                 .as_ref()
                 .and_then(|trace| trace.position_at(raw_ticks))
                 .and_then(|(x, y)| self.flags.cursor_space.point_in_frame(width, height, x, y))
                 .or_else(|| self.flags.cursor_space.cursor_in_frame(width, height))
-        });
+        } else {
+            None
+        };
         if let (Some(highlight), Some((cursor_x, cursor_y))) = (highlight, cursor) {
             let radius = CURSOR_HIGHLIGHT_RADIUS * self.flags.cursor_space.dpi();
             let buffer_y = height as f32 - cursor_y;
@@ -488,6 +499,21 @@ impl GraphicsCaptureApiHandler for Recorder {
                 highlight.color,
                 CURSOR_HIGHLIGHT_ALPHA,
             );
+        }
+        if self.track_cursor
+            && let Some(track) = self.flags.cursor_track.as_ref()
+        {
+            let pts_ms = u32::try_from(index.saturating_mul(1000) / u64::from(FRAME_RATE))
+                .unwrap_or(u32::MAX);
+            let (x, y, visible) = cursor.map_or((0.0, 0.0, false), |(x, y)| (x, y, true));
+            if let Ok(mut track) = track.lock() {
+                track.push(CursorSample {
+                    pts_ms,
+                    x,
+                    y,
+                    visible,
+                });
+            }
         }
 
         if self.encoder.is_none() {

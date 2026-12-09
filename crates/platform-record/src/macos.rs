@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use block2::RcBlock;
 use core_record::{
-    CURSOR_HIGHLIGHT_ALPHA, CURSOR_HIGHLIGHT_RADIUS, CursorHighlight, FRAME_RATE, FrameDecision,
-    FrameTimeline, PREFERRED_VIDEO_CODECS, RecordConfig, VIDEO_QUALITY, VideoCodec, bgra_to_nv12,
-    nv12_len, paint_cursor_highlight_bgra, peak_bitrate, video_bitrate,
+    CURSOR_HIGHLIGHT_ALPHA, CURSOR_HIGHLIGHT_RADIUS, CursorHighlight, CursorSample, CursorTrack,
+    FRAME_RATE, FrameDecision, FrameTimeline, PREFERRED_VIDEO_CODECS, RecordConfig, VIDEO_QUALITY,
+    VideoCodec, bgra_to_nv12, nv12_len, paint_cursor_highlight_bgra, peak_bitrate, video_bitrate,
 };
 use core_types::{CaptureTarget, PhysicalRect};
 use dispatch2::DispatchQueue;
@@ -57,10 +57,13 @@ pub(crate) fn start(
     temp: PathBuf,
     excluded_windows: Vec<u64>,
     flags: Arc<Flags>,
+    cursor_track: Option<Arc<Mutex<CursorTrack>>>,
 ) -> Result<(), String> {
     ensure_permission()?;
     let content = sck::shareable_content()?;
     let plan = build_plan(&content, &config, &excluded_windows)?;
+    let cursor_track =
+        cursor_track.filter(|_| config.include_cursor || config.cursor_highlight.is_some());
     let (tx, rx) = sync_channel::<EncodedFrame>(FRAME_QUEUE);
     let (recycle_tx, recycle_rx) = sync_channel::<Vec<u8>>(FRAME_QUEUE);
     let (width, height) = (plan.width, plan.height);
@@ -83,7 +86,7 @@ pub(crate) fn start(
         .map_err(|error| error.to_string())?;
 
     let session_flags = Arc::clone(&flags);
-    let result = capture_session(&config, &plan, session_flags, tx, recycle_rx);
+    let result = capture_session(&config, &plan, session_flags, tx, recycle_rx, cursor_track);
     let encoded = match encoder.join() {
         Ok(result) => result,
         Err(_) => Err("the recording encoder thread panicked".to_owned()),
@@ -339,6 +342,7 @@ fn capture_session(
     flags: Arc<Flags>,
     tx: SyncSender<EncodedFrame>,
     recycle_rx: std::sync::mpsc::Receiver<Vec<u8>>,
+    cursor_track: Option<Arc<Mutex<CursorTrack>>>,
 ) -> Result<(), String> {
     let stream_config = build_stream_config(config, plan);
 
@@ -358,6 +362,7 @@ fn capture_session(
         plan.cursor_space,
         plan.window.clone(),
         recycle_rx,
+        cursor_track,
     );
     let output_protocol: &ProtocolObject<dyn SCStreamOutput> = ProtocolObject::from_ref(&*output);
     let queue = DispatchQueue::new("io.github.fynhq.capin.record", None);
@@ -457,6 +462,7 @@ struct OutputIvars {
     cursor_space: CursorSpace,
     window: Mutex<Option<Retained<SCWindow>>>,
     recycle: Mutex<std::sync::mpsc::Receiver<Vec<u8>>>,
+    cursor_track: Option<Arc<Mutex<CursorTrack>>>,
 }
 
 define_class!(
@@ -532,8 +538,14 @@ define_class!(
                 *origin_x = frame.origin.x;
                 *origin_y = frame.origin.y;
             }
+            let wants_cursor = ivars.cursor_highlight.is_some() || ivars.cursor_track.is_some();
+            let cursor = if wants_cursor {
+                cursor_space.cursor_in_frame(width, height)
+            } else {
+                None
+            };
             if let Some(highlight) = ivars.cursor_highlight
-                && let Some((cursor_x, cursor_y)) = cursor_space.cursor_in_frame(width, height)
+                && let Some((cursor_x, cursor_y)) = cursor
             {
                 paint_cursor_highlight_bgra(
                     &mut data,
@@ -547,6 +559,18 @@ define_class!(
                 );
             }
             let pts_millis = (index.saturating_mul(1000) / u64::from(FRAME_RATE)) as i64;
+            if let Some(track) = ivars.cursor_track.as_ref() {
+                let pts_ms = u32::try_from(pts_millis.max(0)).unwrap_or(u32::MAX);
+                let (x, y, visible) = cursor.map_or((0.0, 0.0, false), |(x, y)| (x, y, true));
+                if let Ok(mut track) = track.lock() {
+                    track.push(CursorSample {
+                        pts_ms,
+                        x,
+                        y,
+                        visible,
+                    });
+                }
+            }
             let _ = ivars.tx.try_send(EncodedFrame {
                 data,
                 width,
@@ -565,6 +589,7 @@ impl ScreenOutput {
         cursor_space: CursorSpace,
         window: Option<Retained<SCWindow>>,
         recycle: std::sync::mpsc::Receiver<Vec<u8>>,
+        cursor_track: Option<Arc<Mutex<CursorTrack>>>,
     ) -> Retained<Self> {
         let this = Self::alloc().set_ivars(OutputIvars {
             tx,
@@ -575,6 +600,7 @@ impl ScreenOutput {
             cursor_space,
             window: Mutex::new(window),
             recycle: Mutex::new(recycle),
+            cursor_track,
         });
         unsafe { msg_send![super(this), init] }
     }

@@ -32,6 +32,10 @@ pub(crate) fn history_dir() -> Option<PathBuf> {
     Some(directory)
 }
 
+pub(crate) fn recording_sidecars_dir() -> Option<PathBuf> {
+    Some(app_data_dir()?.join("recordings"))
+}
+
 pub(crate) fn logs_dir() -> PathBuf {
     #[cfg(target_os = "windows")]
     {

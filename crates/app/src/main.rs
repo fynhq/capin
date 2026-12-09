@@ -25,6 +25,7 @@ mod paths;
 mod persist;
 mod pin;
 mod record;
+mod record_sidecar;
 mod record_spotlight;
 mod region_outline;
 mod scroll;
