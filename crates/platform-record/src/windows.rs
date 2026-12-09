@@ -109,14 +109,14 @@ impl CursorSpace {
 }
 
 #[derive(Clone, Copy)]
-struct CursorSample {
+struct TraceSample {
     ticks: i64,
     x: i32,
     y: i32,
 }
 
 struct CursorTrace {
-    samples: Mutex<VecDeque<CursorSample>>,
+    samples: Mutex<VecDeque<TraceSample>>,
 }
 
 impl CursorTrace {
@@ -133,7 +133,7 @@ impl CursorTrace {
                         // SAFETY: MFGetSystemTime has no preconditions.
                         let ticks = unsafe { MFGetSystemTime() };
                         if let Ok(mut samples) = thread_trace.samples.lock() {
-                            samples.push_back(CursorSample { ticks, x, y });
+                            samples.push_back(TraceSample { ticks, x, y });
                             while samples.len() > 400 {
                                 samples.pop_front();
                             }
