@@ -282,8 +282,39 @@ jobs:
             target: x86_64-apple-darwin
     env:
       MACOSX_DEPLOYMENT_TARGET: "13.0"
+      MACOS_SIGNING_CERTIFICATE: ${{ secrets.MACOS_SIGNING_CERTIFICATE }}
+      MACOS_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_SIGNING_CERTIFICATE_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
+      - name: Import macOS signing certificate
+        if: env.MACOS_SIGNING_CERTIFICATE != ''
+        shell: bash
+        env:
+          KEYCHAIN_PASSWORD: capin-signing
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/capin-signing.keychain-db"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$keychain"
+          printf '%s' "$MACOS_SIGNING_CERTIFICATE" | tr -d '\r\n' | base64 -D > "$RUNNER_TEMP/capin-signing.p12"
+          security import "$RUNNER_TEMP/capin-signing.p12" -k "$keychain" \
+            -P "$MACOS_SIGNING_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s \
+            -k "$KEYCHAIN_PASSWORD" "$keychain" >/dev/null
+          security list-keychain -d user -s "$keychain"
+          rm -f "$RUNNER_TEMP/capin-signing.p12"
+          if [ -f .github/macos-signing.pem ]; then
+            normalize_fingerprint() {
+              sed 's/^[^=]*=//' | tr -d ':' | tr '[:upper:]' '[:lower:]'
+            }
+            expected="$(openssl x509 -in .github/macos-signing.pem -noout -fingerprint -sha256 | normalize_fingerprint)"
+            actual="$(security find-certificate -c "Capin Self-Signed" -p "$keychain" | openssl x509 -noout -fingerprint -sha256 | normalize_fingerprint)"
+            test "$expected" = "$actual" \
+              || { echo "MACOS_SIGNING_CERTIFICATE does not match .github/macos-signing.pem" >&2; exit 1; }
+          fi
+          echo "CAPIN_MACOS_SIGNING_IDENTITY=Capin Self-Signed" >> "$GITHUB_ENV"
+          security find-identity -v -p codesigning "$keychain"
       - name: Install Rust
         uses: dtolnay/rust-toolchain@master
         with:
@@ -458,6 +489,12 @@ jobs:
             | sed -n 's/^Identifier=//p')
           test "$mount_sig" = "io.github.fynhq.capin" \
             || { echo "signature identifier changed in $dmg: $mount_sig" >&2; exit 1; }
+          if [ -n "${CAPIN_MACOS_SIGNING_IDENTITY:-}" ]; then
+            mount_auth=$(codesign -dv --verbose=4 "$mount_point/Capin.app" 2>&1 \
+              | sed -n 's/^Authority=//p' | head -n 1)
+            test "$mount_auth" = "$CAPIN_MACOS_SIGNING_IDENTITY" \
+              || { echo "signature authority changed in $dmg: $mount_auth" >&2; exit 1; }
+          fi
           hdiutil detach "$mount_point" >/dev/null
           trap - EXIT
           echo "Packaged $dmg"
