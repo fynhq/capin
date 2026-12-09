@@ -801,7 +801,8 @@ impl Writer {
                 "failed to create the {codec} format hint (error {hint_status})"
             ));
         }
-        let format_hint = unsafe { CFRetained::from_raw(NonNull::new_unchecked(format_hint_raw)) };
+        let format_hint =
+            unsafe { CFRetained::from_raw(NonNull::new_unchecked(format_hint_raw.cast_mut())) };
         let input = unsafe {
             AVAssetWriterInput::assetWriterInputWithMediaType_outputSettings_sourceFormatHint(
                 media_type,
