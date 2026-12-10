@@ -68,14 +68,7 @@ pub(crate) fn pin_last(cx: &mut App) {
                     .any(|state| state.content_hash == Some(hash))
             });
             if walk_active && !text_changed {
-                if !text_live {
-                    open_text_pin(text, cx);
-                    return;
-                }
-                if pin_history_step(cx) {
-                    return;
-                }
-                open_text_pin(text, cx);
+                pin_history_step(cx);
                 return;
             }
             let start_with_text = text_changed
