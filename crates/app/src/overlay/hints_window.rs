@@ -76,7 +76,8 @@ pub(super) fn show(
     }
     close(cx);
     let rows = rows();
-    let width = hints_panel_width().min((f32::from(overlay_bounds.size.width) - 16.0).max(120.0));
+    let width =
+        hints_panel_width(&rows).min((f32::from(overlay_bounds.size.width) - 16.0).max(120.0));
     let height = hints_panel_height(rows.len());
     let left =
         f32::from(overlay_bounds.origin.x) + (f32::from(overlay_bounds.size.width) - width) / 2.0;

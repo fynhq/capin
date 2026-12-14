@@ -285,8 +285,6 @@ impl EditorView {
         let language = settings_state::get().language;
         let window_width = f32::from(window.viewport_size().width);
         let window_height = f32::from(window.viewport_size().height);
-        let width =
-            crate::capture_panels::hints_panel_width().min((window_width - 16.0).max(120.0));
         let pin_hotkey = crate::hotkey::display_hotkey(&settings_state::get().pin_hotkey);
         let k = |key: &str| t(language, key).to_owned();
         let mut rows: Vec<(String, String)> = vec![
@@ -308,6 +306,8 @@ impl EditorView {
             rows.push(("F5".to_owned(), k("editor.hint_refresh")));
         }
         rows.push(("Esc".to_owned(), k("editor.hint_cancel")));
+        let width =
+            crate::capture_panels::hints_panel_width(&rows).min((window_width - 16.0).max(120.0));
         let height = crate::capture_panels::hints_panel_height(rows.len());
         let rect = Bounds {
             origin: point(

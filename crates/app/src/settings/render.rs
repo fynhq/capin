@@ -110,6 +110,11 @@ impl SettingsView {
 
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let language = self.settings().language;
+        if self.title_language != Some(language) {
+            self.title_language = Some(language);
+            window.set_window_title(t(language, "settings.title"));
+        }
         if !self.settings().record_cursor_highlight {
             self.record_color_picker = None;
         }

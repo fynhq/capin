@@ -6,39 +6,85 @@ pub enum Language {
     #[default]
     Zh,
     En,
+    Ja,
+    Ko,
+    De,
+    Fr,
+    Es,
+    Pt,
+    Ru,
 }
 
 impl Language {
-    pub const ALL: [Self; 2] = [Self::Zh, Self::En];
+    pub const ALL: [Self; 9] = [
+        Self::Zh,
+        Self::En,
+        Self::Ja,
+        Self::Ko,
+        Self::De,
+        Self::Fr,
+        Self::Es,
+        Self::Pt,
+        Self::Ru,
+    ];
 
     pub const fn code(self) -> &'static str {
         match self {
             Self::Zh => "zh",
             Self::En => "en",
+            Self::Ja => "ja",
+            Self::Ko => "ko",
+            Self::De => "de",
+            Self::Fr => "fr",
+            Self::Es => "es",
+            Self::Pt => "pt",
+            Self::Ru => "ru",
         }
     }
 
     pub fn from_code(code: &str) -> Option<Self> {
-        match code {
-            "zh" => Some(Self::Zh),
-            "en" => Some(Self::En),
-            _ => None,
-        }
+        Self::ALL
+            .into_iter()
+            .find(|language| language.code() == code)
     }
 
     pub fn label(self) -> &'static str {
-        match self {
-            Self::Zh => t(self, "language.zh"),
-            Self::En => t(self, "language.en"),
-        }
+        t(
+            self,
+            match self {
+                Self::Zh => "language.zh",
+                Self::En => "language.en",
+                Self::Ja => "language.ja",
+                Self::Ko => "language.ko",
+                Self::De => "language.de",
+                Self::Fr => "language.fr",
+                Self::Es => "language.es",
+                Self::Pt => "language.pt",
+                Self::Ru => "language.ru",
+            },
+        )
     }
 
     fn strings(self) -> &'static HashMap<&'static str, &'static str> {
         static ZH: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
         static EN: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+        static JA: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+        static KO: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+        static DE: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+        static FR: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+        static ES: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+        static PT: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+        static RU: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
         match self {
             Self::Zh => ZH.get_or_init(|| parse(include_str!("../../../locales/zh-CN.conf"))),
             Self::En => EN.get_or_init(|| parse(include_str!("../../../locales/en.conf"))),
+            Self::Ja => JA.get_or_init(|| parse(include_str!("../../../locales/ja.conf"))),
+            Self::Ko => KO.get_or_init(|| parse(include_str!("../../../locales/ko.conf"))),
+            Self::De => DE.get_or_init(|| parse(include_str!("../../../locales/de.conf"))),
+            Self::Fr => FR.get_or_init(|| parse(include_str!("../../../locales/fr.conf"))),
+            Self::Es => ES.get_or_init(|| parse(include_str!("../../../locales/es.conf"))),
+            Self::Pt => PT.get_or_init(|| parse(include_str!("../../../locales/pt.conf"))),
+            Self::Ru => RU.get_or_init(|| parse(include_str!("../../../locales/ru.conf"))),
         }
     }
 }

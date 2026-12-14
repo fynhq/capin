@@ -293,6 +293,15 @@ impl SettingsView {
         let language = self.settings().language;
         let mut entries: Vec<(String, u32, bool)> = Vec::new();
         match kind {
+            SelectKind::Language => {
+                for (index, option) in Language::ALL.into_iter().enumerate() {
+                    entries.push((
+                        option.label().to_owned(),
+                        index as u32,
+                        self.settings().language == option,
+                    ));
+                }
+            }
             SelectKind::WindowBackground => {
                 for (index, background) in WindowBackground::ALL.into_iter().enumerate() {
                     entries.push((
@@ -344,6 +353,11 @@ impl SettingsView {
 
     fn apply_select(&mut self, kind: SelectKind, value: u32, cx: &mut Context<Self>) {
         match kind {
+            SelectKind::Language => {
+                let language = Language::ALL[value as usize];
+                settings_state::update(|settings| settings.language = language);
+                crate::tray::refresh_menu();
+            }
             SelectKind::WindowBackground => {
                 let background = WindowBackground::ALL[value as usize];
                 settings_state::update(|settings| settings.window_background = background);
@@ -370,7 +384,7 @@ impl SettingsView {
         cx.notify();
     }
 
-    fn select_trigger(
+    pub(super) fn select_trigger(
         &self,
         theme: &Theme,
         label: &str,

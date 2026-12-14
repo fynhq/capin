@@ -179,43 +179,6 @@ impl SettingsView {
 
     fn language_row(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let language = self.settings().language;
-        let accent = theme.accent;
-        let mut control = segmented();
-        for option in Language::ALL {
-            let selected = language == option;
-            let label = option.label();
-            let code = option.code();
-            let focus_id = match option {
-                Language::Zh => "settings-language-zh",
-                Language::En => "settings-language-en",
-            };
-            let focus = super::control_focus(self, focus_id, cx);
-            let focus_for_click = focus.clone();
-            control = control.child(
-                segment(theme, label, selected)
-                    .id(code)
-                    .role(Role::Button)
-                    .aria_label(label.to_owned())
-                    .aria_selected(selected)
-                    .track_focus(&focus)
-                    .focus_visible(move |style| style.shadow(crate::ui::focus_ring(accent)))
-                    .active(|style| style.opacity(0.9))
-                    .on_key_down(cx.listener(move |this, event, window, cx| {
-                        if super::handle_tab_key(this, event, window, cx) {
-                            return;
-                        }
-                        if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                            set_language(this, option, window, cx);
-                            cx.stop_propagation();
-                        }
-                    }))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        window.focus(&focus_for_click, cx);
-                        set_language(this, option, window, cx);
-                    })),
-            );
-        }
-
         a11y_row(
             "settings-row-language",
             t(language, "settings.language"),
@@ -226,7 +189,13 @@ impl SettingsView {
                     t(language, "settings.language"),
                     "",
                 ))
-                .child(control),
+                .child(self.select_trigger(
+                    theme,
+                    language.label(),
+                    "settings-language",
+                    SelectKind::Language,
+                    cx,
+                )),
         )
     }
 
@@ -400,19 +369,6 @@ fn centered_settings_bounds(visible: Bounds<Pixels>) -> Bounds<Pixels> {
         origin: point(px(x), px(y)),
         size: size(px(width), px(height)),
     }
-}
-
-fn set_language(
-    view: &mut SettingsView,
-    option: Language,
-    window: &mut Window,
-    cx: &mut Context<SettingsView>,
-) {
-    settings_state::update(|settings| settings.language = option);
-    crate::tray::refresh_menu();
-    window.set_window_title(t(option, "settings.title"));
-    view.status.clear();
-    cx.notify();
 }
 
 fn toggle_auto_start(view: &mut SettingsView, cx: &mut Context<SettingsView>) {

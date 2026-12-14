@@ -11,6 +11,7 @@ use crate::ui::{enter_slide_fade, tooltip_view};
 
 const HINTS_PADDING: f32 = 14.0;
 const HINTS_GAP: f32 = 7.0;
+const HINTS_ROW_GAP: f32 = 10.0;
 const HINTS_TITLE_FONT: f32 = crate::ui::FONT_TITLE;
 const HINTS_KEY_FONT: f32 = crate::ui::FONT_CAPTION;
 const HINTS_TEXT_FONT: f32 = crate::ui::FONT_BODY;
@@ -46,8 +47,14 @@ pub(crate) fn effects_panel_width(language: Language) -> f32 {
     (16.0 + corner + 6.0 + 1.0 + 6.0 + shadow + 6.0).max(140.0)
 }
 
-pub(crate) fn hints_panel_width() -> f32 {
-    360.0
+pub(crate) fn hints_panel_width(rows: &[(String, String)]) -> f32 {
+    let content = rows
+        .iter()
+        .map(|(key, text)| {
+            text_advance(key, HINTS_KEY_FONT) + HINTS_ROW_GAP + text_advance(text, HINTS_TEXT_FONT)
+        })
+        .fold(0.0_f32, f32::max);
+    (HINTS_PADDING * 2.0 + content).clamp(360.0, 460.0)
 }
 
 pub(crate) fn hints_panel_height(rows: usize) -> f32 {
@@ -222,7 +229,7 @@ pub(crate) fn hints_card(
                 .flex_row()
                 .items_center()
                 .justify_between()
-                .gap(px(10.0))
+                .gap(px(HINTS_ROW_GAP))
                 .child(
                     div()
                         .flex_shrink_0()

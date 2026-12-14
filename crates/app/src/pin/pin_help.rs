@@ -49,7 +49,7 @@ fn open(anchor: Bounds<Pixels>, display_id: Option<DisplayId>, image: bool, cx: 
     let area_top = f32::from(area.origin.y);
     let area_width = f32::from(area.size.width);
     let area_height = f32::from(area.size.height);
-    let width = hints_panel_width().min((area_width - 32.0).max(160.0));
+    let width = hints_panel_width(&rows).min((area_width - 32.0).max(160.0));
     let height = hints_panel_height(rows.len());
     let anchor_left = f32::from(anchor.origin.x);
     let anchor_top = f32::from(anchor.origin.y);

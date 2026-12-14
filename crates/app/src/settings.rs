@@ -17,7 +17,7 @@ use crate::settings_state::{
     WindowBackground,
 };
 use crate::storage;
-use crate::theme::{accent_text_color, fallback_accent, settings_palette};
+use crate::theme::{fallback_accent, settings_palette};
 
 const PROJECT_URL: &str = "https://github.com/fynhq/capin";
 
@@ -278,6 +278,7 @@ struct ToggleRow {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SelectKind {
+    Language,
     WindowBackground,
     WindowPadding,
     RepeatPin,
@@ -308,7 +309,6 @@ struct Theme {
     sidebar: Rgba,
     border: Rgba,
     accent: Rgba,
-    accent_text: Rgba,
     option_selected: Rgba,
     option_hover: Rgba,
     hover: Rgba,
@@ -355,7 +355,6 @@ impl Theme {
             },
             border: palette.border,
             accent: rgb(accent_hex),
-            accent_text: accent_text_color(accent_hex),
             option_selected: rgb(if dark { 0x262626 } else { 0xF5F5F5 }),
             option_hover: rgb(if dark { 0x282828 } else { 0xF6F6F6 }),
             hover: palette.hover,
@@ -395,6 +394,7 @@ pub(crate) struct SettingsView {
     #[cfg(target_os = "macos")]
     titlebar_drag: bool,
     select_menu: Option<SelectMenu>,
+    title_language: Option<Language>,
     record_color_picker: Option<RecordColorPicker>,
     #[cfg(target_os = "macos")]
     permission_screen: bool,
@@ -439,6 +439,7 @@ impl SettingsView {
             #[cfg(target_os = "macos")]
             titlebar_drag: false,
             select_menu: None,
+            title_language: None,
             record_color_picker: None,
             #[cfg(target_os = "macos")]
             permission_screen: platform_window::screen_capture_trusted(),
@@ -1074,38 +1075,6 @@ fn action_button(theme: &Theme, label: String) -> Div {
         .text_color(theme.text)
         .hover(move |style| style.bg(hover))
         .child(label)
-}
-
-fn segmented() -> Div {
-    div().flex().flex_row().flex_shrink_0().gap(px(4.0))
-}
-
-fn segment(theme: &Theme, label: &str, selected: bool) -> Div {
-    let hover = theme.control_hover;
-    div()
-        .h(px(layout::SEGMENT_HEIGHT))
-        .px(px(8.0))
-        .rounded(px(layout::BUTTON_RADIUS))
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .text_size(px(layout::CONTROL_TEXT))
-        .text_color(if selected {
-            theme.accent_text
-        } else {
-            theme.text
-        })
-        .bg(if selected {
-            theme.accent
-        } else {
-            theme.control
-        })
-        .border_1()
-        .border_color(if selected { theme.accent } else { theme.border })
-        .when(!selected, |button| {
-            button.hover(move |style| style.bg(hover))
-        })
-        .child(label.to_owned())
 }
 
 fn commit_settings_inputs(
