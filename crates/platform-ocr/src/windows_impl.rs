@@ -485,7 +485,7 @@ fn recognize_with_windows(image: &image::DynamicImage) -> Result<Vec<OcrLine>, O
         let value = line
             .Text()
             .map_err(platform_error("OcrLine.Text"))?
-            .to_string();
+            .to_string_lossy();
         let words = line.Words().map_err(platform_error("OcrLine.Words"))?;
         let word_count = words.Size().map_err(platform_error("Words.Size"))?;
         let mut word_items: Vec<(String, PhysicalRect)> = Vec::new();
@@ -500,7 +500,7 @@ fn recognize_with_windows(image: &image::DynamicImage) -> Result<Vec<OcrLine>, O
             let text = word
                 .Text()
                 .map_err(platform_error("OcrWord.Text"))?
-                .to_string();
+                .to_string_lossy();
             let (left, top) = (rect.X * scale_x, rect.Y * scale_y);
             let (right, bottom) = (
                 (rect.X + rect.Width) * scale_x,
