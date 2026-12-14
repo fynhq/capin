@@ -1,3 +1,14 @@
 # Chinese is expected in the bundled OCR recognition dictionary; it is data,
 # not user-facing copy.
 crates/platform-ocr/assets/ocr/ppocrv6_dict.txt
+# Localized READMEs: the language switcher lists every language's native name
+# (the Chinese, Japanese, and Korean native labels contain CJK code points) and
+# the Japanese README is written in Japanese, which uses CJK ideographs. These
+# are translations, not Chinese copy.
+doc/README.ja.md
+doc/README.ko.md
+doc/README.de.md
+doc/README.fr.md
+doc/README.es.md
+doc/README.pt.md
+doc/README.ru.md
