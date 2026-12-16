@@ -856,6 +856,7 @@ mod tests {
     fn select_options_mark_the_current_value() {
         let settings = AppSettings {
             language: Language::En,
+            window_background: WindowBackground::White,
             window_padding: 48,
             ..Default::default()
         };
@@ -878,6 +879,12 @@ mod tests {
         assert_eq!(
             select_trigger_label(SelectKind::WindowPadding, &settings),
             "48"
+        );
+        let backgrounds = select_options(SelectKind::WindowBackground, &settings);
+        assert!(
+            backgrounds
+                .iter()
+                .any(|option| option.value == 1 && option.selected)
         );
         assert_eq!(
             select_trigger_label(SelectKind::WindowBackground, &settings),
