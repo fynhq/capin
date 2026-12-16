@@ -51,7 +51,7 @@ TREE_ALLOW = {
     "README.*.md": {"cjk"},
     # Third-party license texts can name upstream documents such as CONTRIBUTING.md.
     "THIRD_PARTY_NOTICES.md": {"email", "private-doc"},
-    "**/*.zh-CN.md": {"cjk"},
+    "**/*.zh.md": {"cjk"},
     "**/*.zh_CN.md": {"cjk"},
     "locales/**": {"cjk"},
     "i18n/**": {"cjk"},

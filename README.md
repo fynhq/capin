@@ -8,7 +8,7 @@ Capin is a screenshot, annotation, pin, OCR, scrolling-capture, and screen-recor
 
 Window captures keep the system-style shadow and padding. Region captures can set their own corner radius and shadow. The tray app idles at about 5 MB on Windows 11 (release build); memory rises during a capture and settles back down afterwards. Everything is processed locally — no upload, no telemetry.
 
-English | [中文](doc/README.zh-CN.md) | [日本語](doc/README.ja.md) | [한국어](doc/README.ko.md) | [Deutsch](doc/README.de.md) | [Français](doc/README.fr.md) | [Español](doc/README.es.md) | [Português](doc/README.pt.md) | [Русский](doc/README.ru.md)
+English | [中文](doc/README.zh.md) | [日本語](doc/README.ja.md) | [한국어](doc/README.ko.md) | [Deutsch](doc/README.de.md) | [Français](doc/README.fr.md) | [Español](doc/README.es.md) | [Português](doc/README.pt.md) | [Русский](doc/README.ru.md)
 
 ## Install
 

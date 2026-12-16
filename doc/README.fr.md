@@ -8,7 +8,7 @@ Capin est un outil de capture d'écran, d'annotation, d'épinglage, d'OCR, de ca
 
 Les captures de fenêtre conservent l'ombre et les marges du système. Les captures de zone peuvent définir leur propre rayon d'angle et ombre. L'application en barre d'état utilise environ 5 Mo au repos sous Windows 11 (build de release) ; la mémoire augmente pendant une capture puis redescend. Tout est traité localement — aucun envoi, aucune télémétrie.
 
-[English](../README.md) | [中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Deutsch](README.de.md) | Français | [Español](README.es.md) | [Português](README.pt.md) | [Русский](README.ru.md)
+[English](../README.md) | [中文](README.zh.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Deutsch](README.de.md) | Français | [Español](README.es.md) | [Português](README.pt.md) | [Русский](README.ru.md)
 
 ## Installation
 

@@ -8,7 +8,7 @@ Capin은 Windows 10+ 및 macOS 13+용 스크린샷, 주석, 핀, OCR, 긴 캡처
 
 창 캡처는 시스템 스타일의 그림자와 여백을 유지합니다. 영역 캡처는 자체 모서리 반경과 그림자를 설정할 수 있습니다. Windows 11에서 트레이 상주 시 메모리는 약 5 MB(릴리스 빌드)이며, 캡처 중에는 증가했다가 완료 후 서서히 줄어듭니다. 모든 처리는 로컬에서 이루어지며 업로드나 텔레메트리가 없습니다.
 
-[English](../README.md) | [中文](README.zh-CN.md) | [日本語](README.ja.md) | 한국어 | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português](README.pt.md) | [Русский](README.ru.md)
+[English](../README.md) | [中文](README.zh.md) | [日本語](README.ja.md) | 한국어 | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português](README.pt.md) | [Русский](README.ru.md)
 
 ## 설치
 

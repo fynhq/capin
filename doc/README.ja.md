@@ -8,7 +8,7 @@ Capin は Windows 10+ と macOS 13+ 向けのスクリーンショット、注�
 
 ウィンドウのキャプチャはシステム風の影と余白を保ちます。範囲キャプチャは独自の角丸と影を設定できます。Windows 11 ではトレイ常駐時のメモリは約 5 MB（リリースビルド）で、キャプチャ中は増加し、完了後に徐々に戻ります。すべての処理はローカルで行われ、アップロードやテレメトリはありません。
 
-[English](../README.md) | [中文](README.zh-CN.md) | 日本語 | [한국어](README.ko.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português](README.pt.md) | [Русский](README.ru.md)
+[English](../README.md) | [中文](README.zh.md) | 日本語 | [한국어](README.ko.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português](README.pt.md) | [Русский](README.ru.md)
 
 ## インストール
 

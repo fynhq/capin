@@ -8,7 +8,7 @@ Capin ist ein Werkzeug für Screenshots, Anmerkungen, Anheften, OCR, lange Aufna
 
 Fensteraufnahmen behalten den systemüblichen Schatten und Rand. Bereichsaufnahmen können eigenen Eckenradius und Schatten festlegen. Das Tray-App belegt unter Windows 11 im Leerlauf etwa 5 MB (Release-Build); während einer Aufnahme steigt der Speicher und pendelt sich danach wieder ein. Alles wird lokal verarbeitet — kein Upload, keine Telemetrie.
 
-[English](../README.md) | [中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | Deutsch | [Français](README.fr.md) | [Español](README.es.md) | [Português](README.pt.md) | [Русский](README.ru.md)
+[English](../README.md) | [中文](README.zh.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | Deutsch | [Français](README.fr.md) | [Español](README.es.md) | [Português](README.pt.md) | [Русский](README.ru.md)
 
 ## Installation
 

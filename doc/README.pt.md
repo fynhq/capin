@@ -8,7 +8,7 @@ O Capin é uma ferramenta de captura de tela, anotação, fixação, OCR, captur
 
 As capturas de janela mantêm a sombra e a margem no estilo do sistema. As capturas de região podem definir o próprio raio de canto e sombra. O aplicativo na bandeja fica em cerca de 5 MB ocioso no Windows 11 (build de release); a memória sobe durante uma captura e volta a estabilizar depois. Tudo é processado localmente — sem upload, sem telemetria.
 
-[English](../README.md) | [中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | Português | [Русский](README.ru.md)
+[English](../README.md) | [中文](README.zh.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | Português | [Русский](README.ru.md)
 
 ## Instalação
 

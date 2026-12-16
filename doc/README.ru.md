@@ -8,7 +8,7 @@ Capin — это инструмент для снимков экрана, анн
 
 Снимки окна сохраняют системную тень и отступы. Снимки области могут задавать собственный радиус углов и тень. Приложение в трее занимает около 5 МБ в простое на Windows 11 (release-сборка); во время снимка память растёт, а затем стабилизируется. Всё обрабатывается локально — без загрузок и телеметрии.
 
-[English](../README.md) | [中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português](README.pt.md) | Русский
+[English](../README.md) | [中文](README.zh.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português](README.pt.md) | Русский
 
 ## Установка
 
