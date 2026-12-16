@@ -30,6 +30,10 @@ pub(super) fn render_view(
         .as_ref()
         .map(|draft| normalized_rect(draft.start, draft.current));
     let preview = view.preview_shape();
+    let preview_spotlight = preview.as_ref().and_then(|(shape, style)| match shape {
+        Shape::Spotlight(rect) => Some((*rect, style.spotlight_radius, style.spotlight_intensity)),
+        _ => None,
+    });
     let preview_blur = preview.as_ref().and_then(|(shape, style)| match shape {
         Shape::Blur(rect) if !rect.is_empty() => Some((*rect, style.blur_radius)),
         _ => None,
@@ -38,12 +42,15 @@ pub(super) fn render_view(
     let status_serial = view.status_serial;
     let accent_hex = view.accent_hex;
 
-    let object_layers = render_handlers::object_layers(view, &objects, scale, cx);
+    let object_layers =
+        render_handlers::object_layers(view, &objects, scale, preview_spotlight, cx);
 
     let overlay_canvas = canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
-            if let Some((shape, style)) = &preview {
+            if let Some((shape, style)) = &preview
+                && !matches!(shape, Shape::Spotlight(_))
+            {
                 paint_shape(window, bounds, scale, shape, *style);
             }
             if let Some(rect) = crop_selection {

@@ -12,6 +12,7 @@ use tiny_skia::{
     IntSize, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap, Rect, Stroke, Transform,
 };
 
+use crate::spotlight::{draw_spotlight_layer, spotlight_holes};
 use crate::{
     Annotation, AnnotationDocument, AnnotationId, AnnotationStyle, OutlinePoint, Shape,
     TextAlignment, highlighter_color, stroke_outline,
@@ -44,7 +45,11 @@ pub fn rasterize(
     let size = IntSize::from_wh(expected.width, expected.height).ok_or(RasterError::Pixmap)?;
     let mut pixmap = Pixmap::from_vec(pixels, size).ok_or(RasterError::Pixmap)?;
 
-    for annotation in document.objects() {
+    let objects = document.objects();
+    let spotlight_anchor = objects
+        .iter()
+        .rposition(|annotation| matches!(annotation.shape, Shape::Spotlight(_)));
+    for (index, annotation) in objects.iter().enumerate() {
         if let Shape::Blur(rect) = &annotation.shape {
             blur_region(
                 pixmap.data_mut(),
@@ -55,7 +60,14 @@ pub fn rasterize(
             );
             continue;
         }
-        draw_annotation(&mut pixmap, expected, annotation)?;
+        if matches!(annotation.shape, Shape::Spotlight(_)) {
+            if Some(index) == spotlight_anchor {
+                let (holes, intensity) = spotlight_holes(objects);
+                draw_spotlight_layer(&mut pixmap, expected, &holes, intensity);
+            }
+            continue;
+        }
+        draw_annotation(&mut pixmap, annotation)?;
     }
 
     let mut pixels = pixmap.take();
@@ -67,27 +79,13 @@ pub fn rasterize(
     )?)
 }
 
-fn draw_annotation(
-    pixmap: &mut Pixmap,
-    expected: PhysicalSize,
-    annotation: &Annotation,
-) -> Result<(), RasterError> {
+fn draw_annotation(pixmap: &mut Pixmap, annotation: &Annotation) -> Result<(), RasterError> {
     if matches!(annotation.shape, Shape::Text { .. }) {
         draw_text(pixmap, annotation);
         return Ok(());
     }
     if matches!(annotation.shape, Shape::Number { .. }) {
         draw_number(pixmap, annotation);
-        return Ok(());
-    }
-    if let Shape::Spotlight(rect) = annotation.shape {
-        draw_spotlight(
-            pixmap,
-            expected,
-            rect,
-            annotation.style.spotlight_intensity,
-            annotation.style.spotlight_radius,
-        );
         return Ok(());
     }
 
@@ -203,7 +201,11 @@ pub fn blur_previews(
     let mut pixmap = Pixmap::from_vec(pixels, size).ok_or(RasterError::Pixmap)?;
 
     let mut previews = Vec::new();
-    for annotation in document.objects() {
+    let objects = document.objects();
+    let spotlight_anchor = objects
+        .iter()
+        .rposition(|annotation| matches!(annotation.shape, Shape::Spotlight(_)));
+    for (index, annotation) in objects.iter().enumerate() {
         if let Shape::Blur(rect) = &annotation.shape {
             blur_region(
                 pixmap.data_mut(),
@@ -223,7 +225,14 @@ pub fn blur_previews(
             }
             continue;
         }
-        draw_annotation(&mut pixmap, expected, annotation)?;
+        if matches!(annotation.shape, Shape::Spotlight(_)) {
+            if Some(index) == spotlight_anchor {
+                let (holes, intensity) = spotlight_holes(objects);
+                draw_spotlight_layer(&mut pixmap, expected, &holes, intensity);
+            }
+            continue;
+        }
+        draw_annotation(&mut pixmap, annotation)?;
     }
     Ok(previews)
 }
@@ -481,7 +490,7 @@ fn blend_channel(source: f32, coverage: f32, destination: u8, inverse: f32) -> u
         .clamp(0.0, 255.0) as u8
 }
 
-fn rounded_rect_path(rect: PhysicalRect, radius: f32) -> Result<Path, RasterError> {
+pub(crate) fn rounded_rect_path(rect: PhysicalRect, radius: f32) -> Result<Path, RasterError> {
     let mut builder = PathBuilder::new();
     push_rounded_rect(&mut builder, rect, radius)?;
     builder.finish().ok_or(RasterError::InvalidGeometry)
@@ -614,53 +623,6 @@ fn draw_number(pixmap: &mut Pixmap, annotation: &Annotation) {
         },
     };
     draw_text(pixmap, &text_annotation);
-}
-
-fn draw_spotlight(
-    pixmap: &mut Pixmap,
-    size: PhysicalSize,
-    rect: PhysicalRect,
-    intensity: u8,
-    radius: f32,
-) {
-    let image_width = size.width as i64;
-    let image_height = size.height as i64;
-    let left = i64::from(rect.origin.x).clamp(0, image_width);
-    let top = i64::from(rect.origin.y).clamp(0, image_height);
-    let right = rect.right().clamp(0, image_width);
-    let bottom = rect.bottom().clamp(0, image_height);
-    if right <= left || bottom <= top {
-        return;
-    }
-    let hole = PhysicalRect::new(
-        left as i32,
-        top as i32,
-        (right - left) as u32,
-        (bottom - top) as u32,
-    );
-
-    let Some(canvas) = Rect::from_xywh(0.0, 0.0, image_width as f32, image_height as f32) else {
-        return;
-    };
-    let mut builder = PathBuilder::new();
-    builder.push_rect(canvas);
-    if push_rounded_rect(&mut builder, hole, radius).is_err() {
-        return;
-    }
-    let Some(path) = builder.finish() else {
-        return;
-    };
-
-    let alpha = (u32::from(intensity.min(100)) * 255 / 100) as u8;
-    let mut paint = Paint::default();
-    paint.set_color_rgba8(0, 0, 0, alpha);
-    pixmap.as_mut().fill_path(
-        &path,
-        &paint,
-        tiny_skia::FillRule::EvenOdd,
-        Transform::identity(),
-        None,
-    );
 }
 
 static TEXT_ENGINE: Mutex<Option<TextEngine>> = Mutex::new(None);
@@ -1369,71 +1331,5 @@ mod tests {
         let center = pixel(&output, 38, 38);
         assert!(center[0] > 120, "badge should be red: {center:?}");
         assert_eq!(pixel(&output, 2, 2), [0, 0, 0, 255]);
-    }
-
-    #[test]
-    fn spotlight_dims_outside_and_keeps_the_hole_clear() {
-        let frame = RgbaFrame::from_pixels(60, 60, [255, 255, 255, 255].repeat(60 * 60)).unwrap();
-        let mut document = document(60, 60);
-        document.add(
-            Shape::Spotlight(PhysicalRect::new(20, 20, 20, 20)),
-            AnnotationStyle::default(),
-        );
-        let output = rasterize(&document, &frame).unwrap();
-        let outside = pixel(&output, 5, 5);
-        assert!(
-            outside[0] < 180,
-            "spotlight should dim the outside: {outside:?}"
-        );
-        assert_eq!(pixel(&output, 30, 30), [255, 255, 255, 255]);
-    }
-
-    #[test]
-    fn spotlight_radius_rounds_the_hole_corners() {
-        let frame = RgbaFrame::from_pixels(60, 60, [255, 255, 255, 255].repeat(60 * 60)).unwrap();
-        let mut rounded = document(60, 60);
-        rounded.add(
-            Shape::Spotlight(PhysicalRect::new(20, 20, 20, 20)),
-            AnnotationStyle {
-                spotlight_intensity: 100,
-                spotlight_radius: 8.0,
-                ..Default::default()
-            },
-        );
-        let output = rasterize(&rounded, &frame).unwrap();
-        assert!(pixel(&output, 21, 21)[0] < 100);
-        assert_eq!(pixel(&output, 30, 30), [255, 255, 255, 255]);
-        let mut square = document(60, 60);
-        square.add(
-            Shape::Spotlight(PhysicalRect::new(20, 20, 20, 20)),
-            AnnotationStyle {
-                spotlight_intensity: 100,
-                ..Default::default()
-            },
-        );
-        let output = rasterize(&square, &frame).unwrap();
-        assert_eq!(pixel(&output, 21, 21), [255, 255, 255, 255]);
-    }
-
-    #[test]
-    fn spotlight_intensity_controls_the_dim_level() {
-        let frame = RgbaFrame::from_pixels(60, 60, [255, 255, 255, 255].repeat(60 * 60)).unwrap();
-        let outside_for = |intensity: u8| {
-            let mut document = document(60, 60);
-            document.add(
-                Shape::Spotlight(PhysicalRect::new(20, 20, 20, 20)),
-                AnnotationStyle {
-                    spotlight_intensity: intensity,
-                    ..Default::default()
-                },
-            );
-            let output = rasterize(&document, &frame).unwrap();
-            pixel(&output, 5, 5)[0]
-        };
-
-        assert!(
-            outside_for(20) > outside_for(80),
-            "higher intensity should dim the outside more"
-        );
     }
 }

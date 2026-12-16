@@ -1,6 +1,7 @@
 mod document;
 mod outline;
 mod raster;
+mod spotlight;
 
 pub use document::{
     Annotation, AnnotationDocument, AnnotationId, AnnotationStyle, HIGHLIGHTER_ALPHA, Shape,
@@ -11,3 +12,4 @@ pub use raster::{
     BlurPreview, RasterError, badge_foreground, blur_frame_region, blur_previews,
     measure_text_height, rasterize, warmup_text_engine,
 };
+pub use spotlight::spotlight_dim_frame;

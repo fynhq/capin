@@ -80,11 +80,13 @@ mod options;
 mod panels;
 mod render;
 mod render_handlers;
+mod spotlight_cache;
 mod text;
 mod toolbar;
 mod view;
 
 use blur_cache::BlurCache;
+use spotlight_cache::SpotlightCache;
 
 use canvas::push_preview_rounded_rect;
 
@@ -399,6 +401,7 @@ fn word_range_at(content: &str, index: usize) -> Range<usize> {
 pub(crate) struct EditorView {
     image: Arc<RenderImage>,
     blur_cache: BlurCache,
+    spotlight_cache: SpotlightCache,
     images_released: bool,
     export_in_flight: bool,
     frame: Arc<RgbaFrame>,
@@ -452,6 +455,7 @@ impl EditorView {
             this.images_released = true;
             cx.drop_image(this.image.clone(), None);
             this.blur_cache.drop_images_now(cx);
+            this.spotlight_cache.drop_images_now(cx);
         })
         .detach();
         let state =
@@ -459,6 +463,7 @@ impl EditorView {
         Self {
             image,
             blur_cache: BlurCache::default(),
+            spotlight_cache: SpotlightCache::default(),
             images_released: false,
             export_in_flight: false,
             frame,
@@ -1143,50 +1148,8 @@ fn paint_shape(
                 window.paint_path(path, color);
             }
         }
-        Shape::Blur(_) | Shape::Text { .. } | Shape::Number { .. } => {}
-        Shape::Spotlight(rect) => paint_spotlight(
-            window,
-            bounds,
-            scale,
-            *rect,
-            style.spotlight_intensity,
-            style.spotlight_radius,
-        ),
+        Shape::Blur(_) | Shape::Text { .. } | Shape::Number { .. } | Shape::Spotlight(_) => {}
     }
-}
-
-fn paint_spotlight(
-    window: &mut Window,
-    bounds: Bounds<Pixels>,
-    scale: f32,
-    rect: PhysicalRect,
-    intensity: u8,
-    radius: f32,
-) {
-    let alpha = (u32::from(intensity.min(100)) * 255 / 100) as u8;
-    let image_left = f32::from(bounds.origin.x);
-    let image_top = f32::from(bounds.origin.y);
-    let image_right = image_left + f32::from(bounds.size.width);
-    let image_bottom = image_top + f32::from(bounds.size.height);
-    let hole_left = (image_left + rect.origin.x as f32 * scale).clamp(image_left, image_right);
-    let hole_top = (image_top + rect.origin.y as f32 * scale).clamp(image_top, image_bottom);
-    let hole_right = (hole_left + rect.size.width as f32 * scale).clamp(hole_left, image_right);
-    let hole_bottom = (hole_top + rect.size.height as f32 * scale).clamp(hole_top, image_bottom);
-    if hole_right <= hole_left || hole_bottom <= hole_top {
-        return;
-    }
-    let hole = Bounds {
-        origin: point(px(hole_left), px(hole_top)),
-        size: size(px(hole_right - hole_left), px(hole_bottom - hole_top)),
-    };
-    crate::ui::paint_rounded_mask(
-        window,
-        bounds,
-        hole,
-        (radius * scale).max(0.0),
-        rgba(u32::from(alpha)),
-        None,
-    );
 }
 
 #[cfg(test)]

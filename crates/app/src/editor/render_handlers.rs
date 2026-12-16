@@ -4,11 +4,49 @@ pub(super) fn object_layers(
     view: &mut EditorView,
     objects: &[core_annotate::Annotation],
     scale: f32,
+    preview_spotlight: Option<(PhysicalRect, f32, u8)>,
     cx: &mut Context<EditorView>,
 ) -> Vec<AnyElement> {
-    let mut object_layers: Vec<AnyElement> = Vec::with_capacity(objects.len());
-    for annotation in objects {
+    let mut spotlight_holes: Vec<(PhysicalRect, f32)> = Vec::new();
+    let mut spotlight_intensity = 0u8;
+    let mut topmost_spotlight = None;
+    for (index, annotation) in objects.iter().enumerate() {
+        if let Shape::Spotlight(rect) = annotation.shape {
+            spotlight_holes.push((rect, annotation.style.spotlight_radius));
+            spotlight_intensity = spotlight_intensity.max(annotation.style.spotlight_intensity);
+            topmost_spotlight = Some(index);
+        }
+    }
+    if let Some((rect, radius, intensity)) = preview_spotlight {
+        spotlight_holes.push((rect, radius));
+        spotlight_intensity = spotlight_intensity.max(intensity);
+    }
+    let mut dim_layer = if spotlight_holes.is_empty() {
+        view.spotlight_cache.clear(cx);
+        None
+    } else {
+        let size = view.image_size;
+        view.spotlight_cache
+            .image(size, &spotlight_holes, spotlight_intensity, cx)
+            .map(|image| {
+                div()
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                    .child(img(image).size_full().object_fit(ObjectFit::Fill))
+                    .into_any_element()
+            })
+    };
+    let mut object_layers: Vec<AnyElement> = Vec::with_capacity(objects.len() + 1);
+    for (index, annotation) in objects.iter().enumerate() {
         match &annotation.shape {
+            Shape::Spotlight(_) => {
+                if Some(index) == topmost_spotlight
+                    && let Some(layer) = dim_layer.take()
+                {
+                    object_layers.push(layer);
+                }
+            }
             Shape::Blur(rect) => {
                 if rect.is_empty() {
                     continue;
@@ -157,6 +195,9 @@ pub(super) fn object_layers(
                 );
             }
         }
+    }
+    if let Some(layer) = dim_layer {
+        object_layers.push(layer);
     }
     object_layers
 }

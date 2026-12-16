@@ -82,6 +82,7 @@ impl EditorView {
         let image = image_util::render_image(frame);
         let old_image = std::mem::replace(&mut self.image, image);
         self.blur_cache.drop_images(cx);
+        self.spotlight_cache.drop_images(cx);
         self.images_released = false;
         cx.defer(move |cx| {
             cx.drop_image(old_image, None);
