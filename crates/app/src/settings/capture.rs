@@ -22,11 +22,7 @@ impl SettingsView {
                             ToggleRow {
                                 id: "settings-capture-cursor",
                                 icon: icons::CURSOR,
-                                title_key: "settings.capture_cursor",
-                                description_key: None,
-                                value: self.settings().capture_cursor,
-                                set: |settings, value| settings.capture_cursor = value,
-                                refresh_pin: false,
+                                kind: ToggleKind::CaptureCursor,
                             },
                         ),
                         self.double_click_row(theme, cx),
@@ -60,11 +56,7 @@ impl SettingsView {
                         ToggleRow {
                             id: "settings-annotation-uniform-color",
                             icon: icons::PALETTE,
-                            title_key: "settings.annotation_uniform_color",
-                            description_key: Some("settings.annotation_uniform_color_desc"),
-                            value: self.settings().annotation_uniform_color,
-                            set: |settings, value| settings.annotation_uniform_color = value,
-                            refresh_pin: false,
+                            kind: ToggleKind::AnnotationUniformColor,
                         },
                     )],
                 ),
@@ -83,11 +75,7 @@ impl SettingsView {
                             ToggleRow {
                                 id: "settings-pin-text-ocr",
                                 icon: icons::TEXT,
-                                title_key: "settings.pin_text_ocr",
-                                description_key: Some("settings.pin_text_ocr_desc"),
-                                value: self.settings().pin_text_ocr,
-                                set: |settings, value| settings.pin_text_ocr = value,
-                                refresh_pin: true,
+                                kind: ToggleKind::PinTextOcr,
                             },
                         ),
                         self.toggle_row(
@@ -96,11 +84,7 @@ impl SettingsView {
                             ToggleRow {
                                 id: "settings-pin-qr",
                                 icon: icons::QR,
-                                title_key: "settings.pin_qr",
-                                description_key: None,
-                                value: self.settings().pin_qr,
-                                set: |settings, value| settings.pin_qr = value,
-                                refresh_pin: true,
+                                kind: ToggleKind::PinQr,
                             },
                         ),
                         self.repeat_pin_row(theme, cx),
@@ -117,32 +101,28 @@ impl SettingsView {
         row: ToggleRow,
     ) -> AnyElement {
         let language = self.settings().language;
+        let value = row.kind.value(&self.settings());
+        let title = t(language, row.kind.title_key());
+        let description = row
+            .kind
+            .description_key()
+            .map(|key| t(language, key))
+            .unwrap_or_default();
         let focus = super::control_focus(self, row.id, cx);
         let focus_for_click = focus.clone();
         let accent = theme.accent;
         a11y_row(
             row.id,
-            t(language, row.title_key),
+            title,
             div().child(
                 row_shell()
-                    .child(row_label_with_icon(
-                        theme,
-                        row.icon,
-                        t(language, row.title_key),
-                        row.description_key
-                            .map(|key| t(language, key))
-                            .unwrap_or_default(),
-                    ))
+                    .child(row_label_with_icon(theme, row.icon, title, description))
                     .child(
                         div()
                             .id(row.id)
                             .role(Role::Switch)
-                            .aria_label(t(language, row.title_key))
-                            .aria_toggled(if row.value {
-                                Toggled::True
-                            } else {
-                                Toggled::False
-                            })
+                            .aria_label(title)
+                            .aria_toggled(if value { Toggled::True } else { Toggled::False })
                             .track_focus(&focus)
                             .focus_visible(move |style| style.shadow(crate::ui::focus_ring(accent)))
                             .active(move |style| style.opacity(0.85))
@@ -151,15 +131,15 @@ impl SettingsView {
                                     return;
                                 }
                                 if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                                    toggle_row_action(this, row, cx);
+                                    super::apply_toggle_action(this, row.kind, cx);
                                     cx.stop_propagation();
                                 }
                             }))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 window.focus(&focus_for_click, cx);
-                                toggle_row_action(this, row, cx);
+                                super::apply_toggle_action(this, row.kind, cx);
                             }))
-                            .child(toggle(theme, row.value, row.id, cx.reduce_motion())),
+                            .child(toggle(theme, value, row.id, cx.reduce_motion())),
                     ),
             ),
         )
@@ -167,10 +147,8 @@ impl SettingsView {
 
     fn window_background_row(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let language = self.settings().language;
-        let current = t(
-            language,
-            background_label_key(self.settings().window_background),
-        );
+        let current =
+            settings_actions::select_trigger_label(SelectKind::WindowBackground, &self.settings());
         a11y_row(
             "settings-row-window-background",
             t(language, "settings.window_background"),
@@ -183,7 +161,7 @@ impl SettingsView {
                 ))
                 .child(self.select_trigger(
                     theme,
-                    current,
+                    &current,
                     "settings-window-background",
                     SelectKind::WindowBackground,
                     cx,
@@ -193,7 +171,8 @@ impl SettingsView {
 
     fn window_padding_row(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let language = self.settings().language;
-        let current = self.settings().window_padding.to_string();
+        let current =
+            settings_actions::select_trigger_label(SelectKind::WindowPadding, &self.settings());
         a11y_row(
             "settings-row-window-padding",
             t(language, "settings.window_padding"),
@@ -216,7 +195,8 @@ impl SettingsView {
 
     fn repeat_pin_row(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let language = self.settings().language;
-        let current = t(language, repeat_pin_key(self.settings().repeat_pin));
+        let current =
+            settings_actions::select_trigger_label(SelectKind::RepeatPin, &self.settings());
         a11y_row(
             "settings-row-repeat-pin",
             t(language, "settings.repeat_pin"),
@@ -229,7 +209,7 @@ impl SettingsView {
                 ))
                 .child(self.select_trigger(
                     theme,
-                    current,
+                    &current,
                     "settings-repeat-pin",
                     SelectKind::RepeatPin,
                     cx,
@@ -239,10 +219,8 @@ impl SettingsView {
 
     fn double_click_row(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let language = self.settings().language;
-        let current = t(
-            language,
-            double_click_key(self.settings().capture_double_click),
-        );
+        let current =
+            settings_actions::select_trigger_label(SelectKind::DoubleClick, &self.settings());
         a11y_row(
             "settings-row-double-click",
             t(language, "settings.double_click"),
@@ -255,7 +233,7 @@ impl SettingsView {
                 ))
                 .child(self.select_trigger(
                     theme,
-                    current,
+                    &current,
                     "settings-double-click",
                     SelectKind::DoubleClick,
                     cx,
@@ -265,10 +243,8 @@ impl SettingsView {
 
     fn pin_double_click_row(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let language = self.settings().language;
-        let current = t(
-            language,
-            pin_double_click_key(self.settings().pin_double_click),
-        );
+        let current =
+            settings_actions::select_trigger_label(SelectKind::PinDoubleClick, &self.settings());
         a11y_row(
             "settings-row-pin-double-click",
             t(language, "settings.pin_double_click"),
@@ -281,7 +257,7 @@ impl SettingsView {
                 ))
                 .child(self.select_trigger(
                     theme,
-                    current,
+                    &current,
                     "settings-pin-double-click",
                     SelectKind::PinDoubleClick,
                     cx,
@@ -289,98 +265,11 @@ impl SettingsView {
         )
     }
 
-    fn select_entries(&self, kind: SelectKind) -> Vec<(String, u32, bool)> {
-        let language = self.settings().language;
-        let mut entries: Vec<(String, u32, bool)> = Vec::new();
-        match kind {
-            SelectKind::Language => {
-                for (index, option) in Language::ALL.into_iter().enumerate() {
-                    entries.push((
-                        option.label().to_owned(),
-                        index as u32,
-                        self.settings().language == option,
-                    ));
-                }
-            }
-            SelectKind::WindowBackground => {
-                for (index, background) in WindowBackground::ALL.into_iter().enumerate() {
-                    entries.push((
-                        t(language, background_label_key(background)).to_owned(),
-                        index as u32,
-                        self.settings().window_background == background,
-                    ));
-                }
-            }
-            SelectKind::WindowPadding => {
-                for padding in WINDOW_PADDINGS {
-                    entries.push((
-                        t(language, padding_key(padding)).to_owned(),
-                        padding,
-                        self.settings().window_padding == padding,
-                    ));
-                }
-            }
-            SelectKind::RepeatPin => {
-                for (index, behavior) in RepeatPinBehavior::ALL.into_iter().enumerate() {
-                    entries.push((
-                        t(language, repeat_pin_key(behavior)).to_owned(),
-                        index as u32,
-                        self.settings().repeat_pin == behavior,
-                    ));
-                }
-            }
-            SelectKind::DoubleClick => {
-                for (index, action) in DoubleClickAction::ALL.into_iter().enumerate() {
-                    entries.push((
-                        t(language, double_click_key(action)).to_owned(),
-                        index as u32,
-                        self.settings().capture_double_click == action,
-                    ));
-                }
-            }
-            SelectKind::PinDoubleClick => {
-                for (index, action) in PinDoubleClickAction::ALL.into_iter().enumerate() {
-                    entries.push((
-                        t(language, pin_double_click_key(action)).to_owned(),
-                        index as u32,
-                        self.settings().pin_double_click == action,
-                    ));
-                }
-            }
-        }
-        entries
-    }
-
     fn apply_select(&mut self, kind: SelectKind, value: u32, cx: &mut Context<Self>) {
-        match kind {
-            SelectKind::Language => {
-                let language = Language::ALL[value as usize];
-                settings_state::update(|settings| settings.language = language);
-                crate::tray::refresh_menu();
-            }
-            SelectKind::WindowBackground => {
-                let background = WindowBackground::ALL[value as usize];
-                settings_state::update(|settings| settings.window_background = background);
-            }
-            SelectKind::WindowPadding => {
-                if WINDOW_PADDINGS.contains(&value) {
-                    settings_state::update(|settings| settings.window_padding = value);
-                }
-            }
-            SelectKind::RepeatPin => {
-                let behavior = RepeatPinBehavior::ALL[value as usize];
-                settings_state::update(|settings| settings.repeat_pin = behavior);
-            }
-            SelectKind::DoubleClick => {
-                let action = DoubleClickAction::ALL[value as usize];
-                settings_state::update(|settings| settings.capture_double_click = action);
-            }
-            SelectKind::PinDoubleClick => {
-                let action = PinDoubleClickAction::ALL[value as usize];
-                settings_state::update(|settings| settings.pin_double_click = action);
-            }
+        let outcome = settings_actions::apply_select(kind, value);
+        if outcome.clear_status {
+            self.status.clear();
         }
-        self.status.clear();
         cx.notify();
     }
 
@@ -460,7 +349,7 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let menu = self.select_menu?;
-        let entries = self.select_entries(menu.kind);
+        let entries = settings_actions::select_options(menu.kind, &self.settings());
 
         let width = 160.0;
         let item_height = 26.0;
@@ -503,12 +392,15 @@ impl SettingsView {
             .flex()
             .flex_col()
             .occlude();
-        for (index, (label, value, selected)) in entries.into_iter().enumerate() {
+        for (index, option) in entries.into_iter().enumerate() {
             let selected_bg = theme.option_selected;
             let highlighted = menu.highlighted == index;
             let check = theme.text;
             let text = theme.text;
             let hover = theme.option_hover;
+            let label = option.label;
+            let selected = option.selected;
+            let value = option.value;
             popup = popup.child(
                 div()
                     .id(("settings-select-item", index))
@@ -554,16 +446,6 @@ impl SettingsView {
     }
 }
 
-fn toggle_row_action(view: &mut SettingsView, row: ToggleRow, cx: &mut Context<SettingsView>) {
-    let value = !row.value;
-    settings_state::update(|settings| (row.set)(settings, value));
-    if row.refresh_pin {
-        cx.defer(crate::pin::refresh_recognition);
-    }
-    view.status.clear();
-    cx.notify();
-}
-
 fn open_select(
     view: &mut SettingsView,
     kind: SelectKind,
@@ -572,10 +454,10 @@ fn open_select(
 ) {
     #[cfg(target_os = "macos")]
     {
-        let entries = view.select_entries(kind);
-        let selected = entries.iter().position(|(_, _, active)| *active);
-        let items: Vec<String> = entries.iter().map(|(label, _, _)| label.clone()).collect();
-        let values: Vec<u32> = entries.iter().map(|(_, value, _)| *value).collect();
+        let entries = settings_actions::select_options(kind, &view.settings());
+        let selected = entries.iter().position(|option| option.selected);
+        let items: Vec<String> = entries.iter().map(|option| option.label.clone()).collect();
+        let values: Vec<u32> = entries.iter().map(|option| option.value).collect();
         cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(1))
@@ -598,10 +480,9 @@ fn open_select(
         let Some(anchor) = anchor else {
             return;
         };
-        let highlighted = view
-            .select_entries(kind)
+        let highlighted = settings_actions::select_options(kind, &view.settings())
             .iter()
-            .position(|(_, _, active)| *active)
+            .position(|option| option.selected)
             .unwrap_or(0);
         view.select_menu = Some(SelectMenu {
             kind,
@@ -627,7 +508,7 @@ pub(super) fn handle_select_key(
             true
         }
         "up" | "down" => {
-            let count = view.select_entries(menu.kind).len();
+            let count = settings_actions::select_options(menu.kind, &view.settings()).len();
             if count == 0 {
                 return true;
             }
@@ -641,9 +522,9 @@ pub(super) fn handle_select_key(
             true
         }
         "enter" => {
-            let entries = view.select_entries(menu.kind);
-            if let Some((_, value, _)) = entries.get(menu.highlighted) {
-                let value = *value;
+            let entries = settings_actions::select_options(menu.kind, &view.settings());
+            if let Some(option) = entries.get(menu.highlighted) {
+                let value = option.value;
                 view.select_menu = None;
                 view.apply_select(menu.kind, value, cx);
             }

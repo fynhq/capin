@@ -9,11 +9,7 @@ impl SettingsView {
             ToggleRow {
                 id: "settings-record-cursor-highlight",
                 icon: icons::CURSOR,
-                title_key: "settings.record_cursor_highlight",
-                description_key: Some("settings.record_cursor_highlight_desc"),
-                value: self.settings().record_cursor_highlight,
-                set: |settings, value| settings.record_cursor_highlight = value,
-                refresh_pin: false,
+                kind: ToggleKind::RecordCursorHighlight,
             },
         )];
         if self.settings().record_cursor_highlight {
@@ -50,9 +46,7 @@ impl SettingsView {
                 .active(|style| style.opacity(0.85))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.record_color_picker = None;
-                    settings_state::update(|settings| {
-                        settings.record_cursor_highlight_color = color
-                    });
+                    settings_actions::set_record_highlight_color(color);
                     this.status.clear();
                     cx.notify();
                 }))
@@ -148,8 +142,7 @@ impl SettingsView {
     ) {
         self.record_color_picker = Some(RecordColorPicker {
             anchor,
-            buffer: format!("{:06x}", self.settings().record_cursor_highlight_color),
-            fresh: true,
+            buffer: RecordColorBuffer::new(self.settings().record_cursor_highlight_color),
         });
         self.select_menu = None;
         self.status.clear();
@@ -157,71 +150,42 @@ impl SettingsView {
         cx.notify();
     }
 
-    fn apply_record_color_buffer(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(picker) = self.record_color_picker.as_mut() else {
-            return false;
-        };
-        let hex = picker.buffer.trim().trim_start_matches('#');
-        if hex.len() != 6 || !hex.chars().all(|ch| ch.is_ascii_hexdigit()) {
-            return false;
-        }
-        let Ok(rgb) = u32::from_str_radix(hex, 16) else {
-            return false;
-        };
-        let color = rgb & 0x00FF_FFFF;
-        settings_state::update(|settings| settings.record_cursor_highlight_color = color);
-        self.status.clear();
-        cx.notify();
-        true
-    }
-
     pub(super) fn handle_record_color_key(
         &mut self,
         event: &KeyDownEvent,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(picker) = self.record_color_picker.as_mut() else {
-            return false;
+        let command = event.keystroke.modifiers.control || event.keystroke.modifiers.platform;
+        let action = match self.record_color_picker.as_mut() {
+            Some(picker) => picker
+                .buffer
+                .handle_key(event.keystroke.key.as_str(), command),
+            None => return false,
         };
-        let key = event.keystroke.key.as_str();
-        match key {
-            "escape" => {
+        match action {
+            RecordColorKey::Cancel => {
                 self.record_color_picker = None;
                 cx.notify();
-                return true;
+                true
             }
-            "enter" => {
-                self.apply_record_color_buffer(cx);
-                return true;
-            }
-            "backspace" | "delete" => {
-                if picker.fresh {
-                    picker.buffer.clear();
-                    picker.fresh = false;
-                } else {
-                    picker.buffer.pop();
+            RecordColorKey::Commit => {
+                let buffer = self
+                    .record_color_picker
+                    .as_ref()
+                    .map(|picker| picker.buffer.buffer().to_owned())
+                    .unwrap_or_default();
+                if settings_actions::commit_record_color(&buffer).is_some() {
+                    self.status.clear();
+                    cx.notify();
                 }
+                true
+            }
+            RecordColorKey::Handled => {
                 cx.notify();
-                return true;
+                true
             }
-            _ => {}
+            RecordColorKey::Ignored => false,
         }
-        let command = event.keystroke.modifiers.control || event.keystroke.modifiers.platform;
-        if !command
-            && let Some(ch) = event.keystroke.key.chars().next()
-            && ch.is_ascii_hexdigit()
-        {
-            if picker.fresh {
-                picker.buffer.clear();
-                picker.fresh = false;
-            }
-            if picker.buffer.len() < 6 {
-                picker.buffer.push(ch.to_ascii_lowercase());
-            }
-            cx.notify();
-            return true;
-        }
-        !command
     }
 
     pub(super) fn record_color_popup(
@@ -245,12 +209,10 @@ impl SettingsView {
         );
         let y = crate::ui::popover_top_with_gap(picker.anchor, height, viewport_height, None, 4.0);
 
-        let preview_rgb = picker.buffer.trim().trim_start_matches('#');
-        let preview = u32::from_str_radix(preview_rgb, 16)
-            .ok()
-            .filter(|_| preview_rgb.len() == 6)
-            .map(|rgb| (rgb & 0x00FF_FFFF) << 8 | 0xFF)
-            .unwrap_or((self.settings().record_cursor_highlight_color << 8) | 0xFF);
+        let preview = settings_actions::preview_record_color(
+            picker.buffer.buffer(),
+            self.settings().record_cursor_highlight_color,
+        );
         let mut hue_row = div().flex().flex_row().items_center().gap(px(3.0));
         for index in 0..12u32 {
             let hue_color = crate::ui::hue_rgb(index as f32 * 30.0);
@@ -265,13 +227,9 @@ impl SettingsView {
                     .border_color(theme.border)
                     .hover(|style| style.opacity(0.85))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        let color = hue_color;
-                        settings_state::update(|settings| {
-                            settings.record_cursor_highlight_color = color
-                        });
+                        settings_actions::set_record_highlight_color(hue_color);
                         if let Some(picker) = this.record_color_picker.as_mut() {
-                            picker.buffer = format!("{color:06x}");
-                            picker.fresh = false;
+                            picker.buffer.set_color(hue_color);
                         }
                         this.status.clear();
                         cx.notify();
@@ -339,9 +297,9 @@ impl SettingsView {
                                             .gap(px(1.0))
                                             .child(format!(
                                                 "#{}",
-                                                picker.buffer.to_ascii_uppercase()
+                                                picker.buffer.buffer().to_ascii_uppercase()
                                             ));
-                                        if !picker.fresh {
+                                        if !picker.buffer.fresh() {
                                             row = row.child(
                                                 div()
                                                     .w(px(1.0))

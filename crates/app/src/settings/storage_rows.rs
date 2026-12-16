@@ -171,30 +171,33 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) {
         let raw = input.read(cx).value().to_string();
-        let template: String = raw.trim().chars().take(120).collect();
-        if template.is_empty() {
-            let message = t(
-                self.settings().language,
-                "settings.filename_template_invalid",
-            )
-            .to_owned();
-            self.show_status(message, cx);
-            input.update(cx, |state, cx| {
-                state.set_value(self.settings().filename_template.clone(), window, cx);
-            });
-            return;
+        let language = self.settings().language;
+        match settings_actions::commit_filename_template(&raw) {
+            FilenameTemplateCommit::Empty => {
+                let message = SettingsNotice::FilenameTemplateInvalid.message(language);
+                self.show_status(message, cx);
+                let saved = self.settings().filename_template.clone();
+                input.update(cx, |state, cx| {
+                    state.set_value(saved, window, cx);
+                });
+            }
+            FilenameTemplateCommit::Unchanged { template } => {
+                if template != raw {
+                    input.update(cx, |state, cx| {
+                        state.set_value(template, window, cx);
+                    });
+                }
+            }
+            FilenameTemplateCommit::Saved { template } => {
+                if template != raw {
+                    input.update(cx, |state, cx| {
+                        state.set_value(template, window, cx);
+                    });
+                }
+                let message = SettingsNotice::FilenameTemplateSaved.message(language);
+                self.show_status(message, cx);
+            }
         }
-        if template != raw {
-            input.update(cx, |state, cx| {
-                state.set_value(template.clone(), window, cx);
-            });
-        }
-        if template == self.settings().filename_template {
-            return;
-        }
-        settings_state::update(|settings| settings.filename_template = template);
-        let message = t(self.settings().language, "settings.filename_template_saved").to_owned();
-        self.show_status(message, cx);
     }
 
     fn choose_directory(&mut self, target: SaveTarget, cx: &mut Context<Self>) {
@@ -215,7 +218,6 @@ impl SettingsView {
             };
             this.update(cx, |this, cx| {
                 this.apply_directory_choice(target, selected, error, cx);
-                cx.notify();
             })
             .ok();
         })
@@ -229,45 +231,27 @@ impl SettingsView {
         error: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        let language = self.settings().language;
-        if let Some(error) = error {
-            self.show_status(
-                format!("{} {}", t(language, "settings.status_picker_failed"), error),
-                cx,
-            );
-            return;
+        if let Some(notice) = settings_actions::apply_directory_choice(target, selected, error) {
+            let language = self.settings().language;
+            self.show_status(notice.message(language), cx);
+        } else {
+            cx.notify();
         }
-        let Some(directory) = selected else {
-            return;
-        };
-        if let Err(error) = storage::ensure_directory(&directory) {
-            self.show_status(
-                format!("{} {}", t(language, "settings.status_folder_failed"), error),
-                cx,
-            );
-            return;
-        }
-        let directory = Some(directory);
-        settings_state::update(|settings| target.set_directory(settings, directory));
-        self.show_status(t(language, "settings.status_folder_updated").to_owned(), cx);
     }
 
     fn reset_directory(&mut self, target: SaveTarget, cx: &mut Context<Self>) {
         let language = self.settings().language;
-        settings_state::update(|settings| target.set_directory(settings, None));
-        self.show_status(t(language, "settings.status_folder_default").to_owned(), cx);
+        let notice = settings_actions::reset_directory(target);
+        self.show_status(notice.message(language), cx);
     }
 
     fn open_directory(&mut self, target: SaveTarget, cx: &mut Context<Self>) {
-        let language = self.settings().language;
-        let directory = target.directory(&self.settings());
-        if let Err(error) = storage::ensure_directory(&directory) {
-            self.show_status(
-                format!("{} {}", t(language, "settings.status_folder_failed"), error),
-                cx,
-            );
-        } else {
-            cx.open_with_system(&directory);
+        match settings_actions::open_directory(target) {
+            Ok(directory) => cx.open_with_system(&directory),
+            Err(notice) => {
+                let language = self.settings().language;
+                self.show_status(notice.message(language), cx);
+            }
         }
     }
 }

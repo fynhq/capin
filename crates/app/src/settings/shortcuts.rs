@@ -3,7 +3,7 @@ use super::*;
 impl SettingsView {
     pub(super) fn shortcuts(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let language = self.settings().language;
-        let pin_hotkey = crate::hotkey::display_hotkey(&self.settings().pin_hotkey);
+        let pin_hotkey = ShortcutSlot::Pin.display(&self.settings());
         let shortcut_rows = vec![
             self.shortcut_row(ShortcutSlot::Capture, theme, cx),
             self.shortcut_row(ShortcutSlot::Pin, theme, cx),
@@ -202,12 +202,15 @@ impl SettingsView {
                     ],
                 ),
             ));
-        page.when_some(crate::hotkey::registration_error(), |page, error| {
-            page.child(note(
-                theme,
-                &format!("{} {error}", t(language, "shortcuts.unavailable")),
-            ))
-        })
+        page.when_some(
+            settings_actions::shortcut_registration_error(),
+            |page, error| {
+                page.child(note(
+                    theme,
+                    &format!("{} {error}", t(language, "shortcuts.unavailable")),
+                ))
+            },
+        )
     }
 
     fn shortcut_row(
@@ -221,7 +224,7 @@ impl SettingsView {
         let display = if recording {
             t(language, "shortcuts.recording").to_owned()
         } else {
-            crate::hotkey::display_hotkey(slot.value(&self.settings()))
+            slot.display(&self.settings())
         };
         let accent = theme.accent;
         let selected = theme.selected;
@@ -263,7 +266,7 @@ impl SettingsView {
                             .active(move |style| style.opacity(0.88))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.recording_shortcut = Some(slot);
-                                crate::hotkey::set_settings_recording(true);
+                                settings_actions::begin_shortcut_recording();
                                 this.status.clear();
                                 window.focus(&this.focus_handle, cx);
                                 cx.notify();
@@ -283,73 +286,28 @@ impl SettingsView {
         let Some(slot) = self.recording_shortcut else {
             return false;
         };
-        let language = self.settings().language;
-        if event.keystroke.key == "escape" {
+        let modifiers = ShortcutModifiers {
+            control: event.keystroke.modifiers.control,
+            alt: event.keystroke.modifiers.alt,
+            shift: event.keystroke.modifiers.shift,
+            platform: event.keystroke.modifiers.platform,
+        };
+        let result = settings_actions::record_shortcut(slot, &event.keystroke.key, modifiers);
+        if !result.consumed {
+            return false;
+        }
+        if result.finished {
             self.recording_shortcut = None;
-            crate::hotkey::set_settings_recording(false);
+        }
+        if result.clear_status {
             self.status.clear();
+        }
+        if let Some(notice) = result.notice {
+            let language = self.settings().language;
+            self.show_status(notice.message(language), cx);
+        } else {
             cx.notify();
-            return true;
         }
-
-        let modifiers = &event.keystroke.modifiers;
-        if !(modifiers.control || modifiers.alt || modifiers.platform) {
-            let message = t(language, "shortcuts.need_modifier").to_owned();
-            self.show_status(message, cx);
-            return true;
-        }
-        let Some(stored) = crate::hotkey::shortcut_from_key(
-            &event.keystroke.key,
-            modifiers.control,
-            modifiers.alt,
-            modifiers.shift,
-            modifiers.platform,
-        ) else {
-            let message = t(language, "shortcuts.invalid").to_owned();
-            self.show_status(message, cx);
-            return true;
-        };
-
-        let settings = self.settings();
-        let other = match slot {
-            ShortcutSlot::Capture => &settings.pin_hotkey,
-            ShortcutSlot::Pin => &settings.capture_hotkey,
-        };
-        if other == &stored {
-            let message = t(language, "shortcuts.duplicate").to_owned();
-            self.show_status(message, cx);
-            return true;
-        }
-
-        let previous_capture = self.settings().capture_hotkey.clone();
-        let previous_pin = self.settings().pin_hotkey.clone();
-        match slot {
-            ShortcutSlot::Capture => {
-                settings_state::update(|settings| settings.capture_hotkey = stored.clone());
-            }
-            ShortcutSlot::Pin => {
-                settings_state::update(|settings| settings.pin_hotkey = stored.clone());
-            }
-        }
-
-        self.recording_shortcut = None;
-        crate::hotkey::set_settings_recording(false);
-        match crate::hotkey::refresh() {
-            Ok(()) => {
-                let message = t(language, "shortcuts.updated").to_owned();
-                self.show_status(message, cx);
-            }
-            Err(error) => {
-                settings_state::update(|settings| {
-                    settings.capture_hotkey = previous_capture;
-                    settings.pin_hotkey = previous_pin;
-                });
-                let _ = crate::hotkey::refresh();
-                let message = format!("{}{}", t(language, "shortcuts.failed"), error);
-                self.show_status(message, cx);
-            }
-        }
-        cx.notify();
         true
     }
 }

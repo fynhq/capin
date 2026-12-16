@@ -31,6 +31,7 @@ mod region_outline;
 mod scroll;
 mod selection_geometry;
 mod settings;
+mod settings_actions;
 mod settings_state;
 mod shortcut_text;
 mod storage;

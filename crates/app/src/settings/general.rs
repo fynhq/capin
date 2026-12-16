@@ -15,14 +15,7 @@ impl SettingsView {
                     ToggleRow {
                         id: "settings-hide-tray",
                         icon: icons::GENERAL,
-                        title_key: "settings.hide_tray",
-                        description_key: Some("settings.hide_tray_desc"),
-                        value: self.settings().hide_tray,
-                        set: |settings, value| {
-                            settings.hide_tray = value;
-                            crate::tray::set_visible(!value);
-                        },
-                        refresh_pin: false,
+                        kind: ToggleKind::HideTray,
                     },
                 ),
                 self.logs_row(theme, cx),
@@ -165,11 +158,10 @@ impl SettingsView {
                                 .aria_label(t(language, "settings.open_settings"))
                                 .active(|style| style.opacity(0.88))
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    platform_window::open_privacy_settings(pane);
-                                    this.permission_screen =
-                                        platform_window::screen_capture_trusted();
-                                    this.permission_accessibility =
-                                        platform_window::accessibility_trusted();
+                                    let (screen, accessibility) =
+                                        settings_actions::open_privacy_pane(pane);
+                                    this.permission_screen = screen;
+                                    this.permission_accessibility = accessibility;
                                     cx.notify();
                                 })),
                         ),
@@ -179,6 +171,8 @@ impl SettingsView {
 
     fn language_row(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let language = self.settings().language;
+        let current =
+            settings_actions::select_trigger_label(SelectKind::Language, &self.settings());
         a11y_row(
             "settings-row-language",
             t(language, "settings.language"),
@@ -191,7 +185,7 @@ impl SettingsView {
                 ))
                 .child(self.select_trigger(
                     theme,
-                    language.label(),
+                    &current,
                     "settings-language",
                     SelectKind::Language,
                     cx,
@@ -230,13 +224,13 @@ impl SettingsView {
                                 return;
                             }
                             if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                                toggle_auto_start(this, cx);
+                                super::apply_toggle_action(this, ToggleKind::AutoStart, cx);
                                 cx.stop_propagation();
                             }
                         }))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             window.focus(&focus_for_click, cx);
-                            toggle_auto_start(this, cx);
+                            super::apply_toggle_action(this, ToggleKind::AutoStart, cx);
                         }))
                         .child(toggle(
                             theme,
@@ -256,11 +250,7 @@ impl SettingsView {
             .aria_label(t(language, "settings.open_logs"))
             .active(|style| style.opacity(0.88))
             .on_click(cx.listener(|_, _, _, cx| {
-                let directory = crate::logging::log_directory();
-                if let Err(error) = std::fs::create_dir_all(&directory) {
-                    log_warn!("settings", "failed to create the log directory: {error}");
-                }
-                log_info!("settings", "opening log directory");
+                let directory = settings_actions::open_log_directory();
                 cx.open_with_system(&directory);
             }));
         let copy = action_button(theme, t(language, "settings.copy_diagnostics").to_owned())
@@ -269,10 +259,10 @@ impl SettingsView {
             .aria_label(t(language, "settings.copy_diagnostics"))
             .active(|style| style.opacity(0.88))
             .on_click(cx.listener(|this, _, _, cx| {
-                let report = diagnostics_report(&this.settings());
+                let report = settings_actions::diagnostics_report(&this.settings());
                 cx.write_to_clipboard(ClipboardItem::new_string(report));
-                let message = t(this.settings().language, "settings.diagnostics_copied").to_owned();
-                this.show_status(message, cx);
+                let language = this.settings().language;
+                this.show_status(SettingsNotice::DiagnosticsCopied.message(language), cx);
             }));
         a11y_row(
             "settings-row-logs",
@@ -298,31 +288,6 @@ impl SettingsView {
     pub(super) fn open_project(&self, cx: &mut Context<Self>) {
         cx.open_url(PROJECT_URL);
     }
-}
-
-fn diagnostics_report(settings: &AppSettings) -> String {
-    let mut report = String::new();
-    report.push_str(&crate::build_info::version_label());
-    report.push('\n');
-    report.push_str(&format!(
-        "OS: {} {}\n",
-        std::env::consts::OS,
-        std::env::consts::ARCH
-    ));
-    report.push_str(&format!("Language: {:?}\n", settings.language));
-    report.push_str(&format!("Capture hotkey: {}\n", settings.capture_hotkey));
-    report.push_str(&format!("Pin hotkey: {}\n", settings.pin_hotkey));
-    report.push_str(&format!("Autostart: {}\n", settings.auto_start));
-    report.push_str(&format!(
-        "Filename template: {}\n",
-        settings.filename_template
-    ));
-    report.push_str("Recent log:\n");
-    for line in crate::logging::recent_lines(40) {
-        report.push_str(&line);
-        report.push('\n');
-    }
-    report
 }
 
 pub(super) struct SettingsPlacement {
@@ -369,45 +334,6 @@ fn centered_settings_bounds(visible: Bounds<Pixels>) -> Bounds<Pixels> {
         origin: point(px(x), px(y)),
         size: size(px(width), px(height)),
     }
-}
-
-fn toggle_auto_start(view: &mut SettingsView, cx: &mut Context<SettingsView>) {
-    let language = view.settings().language;
-    let desired = !view.settings().auto_start;
-    match set_autostart(desired) {
-        Ok(AutostartState::Unsupported) => {
-            view.show_status(
-                t(language, "settings.status_autostart_failed").to_owned(),
-                cx,
-            );
-        }
-        Ok(state) => {
-            settings_state::update(|settings| {
-                settings.auto_start = desired;
-                settings.auto_start_explicit = true;
-            });
-            let message = match state {
-                AutostartState::Enabled => t(language, "settings.status_autostart_enabled"),
-                AutostartState::Disabled => t(language, "settings.status_autostart_disabled"),
-                AutostartState::RequiresApproval => {
-                    t(language, "settings.status_autostart_approval")
-                }
-                AutostartState::Unsupported => t(language, "settings.status_autostart_failed"),
-            };
-            view.show_status(message.to_owned(), cx);
-        }
-        Err(error) => {
-            view.show_status(
-                format!(
-                    "{}{}",
-                    t(language, "settings.status_autostart_failed"),
-                    error
-                ),
-                cx,
-            );
-        }
-    }
-    cx.notify();
 }
 
 #[cfg(test)]

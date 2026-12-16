@@ -7,16 +7,16 @@ use std::time::Duration;
 use gpui_kit::base::input::{Input, InputEditorStyle, InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use platform_window::{AutostartState, set_autostart, system_accent_hex};
+use platform_window::system_accent_hex;
 
 use crate::i18n::{Language, t};
 use crate::icons;
 use crate::logging::{log_info, log_warn};
-use crate::settings_state::{
-    self, AppSettings, DoubleClickAction, PinDoubleClickAction, RepeatPinBehavior, WINDOW_PADDINGS,
-    WindowBackground,
+use crate::settings_actions::{
+    self, FilenameTemplateCommit, RecordColorBuffer, RecordColorKey, SaveTarget, SelectKind,
+    SettingsNotice, SettingsSection, ShortcutModifiers, ShortcutSlot, ToggleKind,
 };
-use crate::storage;
+use crate::settings_state::{self, AppSettings};
 use crate::theme::{fallback_accent, settings_palette};
 
 const PROJECT_URL: &str = "https://github.com/fynhq/capin";
@@ -36,7 +36,7 @@ mod window;
 use toast::SettingsToast;
 
 thread_local! {
-    static PENDING_STATUS: RefCell<Option<String>> = const { RefCell::new(None) };
+    static PENDING_STATUS: RefCell<Option<SettingsNotice>> = const { RefCell::new(None) };
     static SETTINGS_TASK: RefCell<Option<Task<()>>> = const { RefCell::new(None) };
 }
 
@@ -66,7 +66,10 @@ fn focus_settings_window(cx: &mut App) -> bool {
     if let Some(pending) = pending
         && let Some(view) = view.upgrade()
     {
-        view.update(cx, |this, cx| this.show_status(pending, cx));
+        let language = settings_state::get().language;
+        view.update(cx, |this, cx| {
+            this.show_status(pending.message(language), cx)
+        });
     }
     let focused = handle
         .update(cx, |_, window, _| window.activate_window())
@@ -93,38 +96,7 @@ fn custom_titlebar() -> bool {
     cfg!(any(target_os = "windows", target_os = "macos"))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SettingsSection {
-    General,
-    Capture,
-    Recording,
-    Shortcuts,
-}
-
 impl SettingsSection {
-    const ALL: [Self; 4] = [
-        Self::General,
-        Self::Capture,
-        Self::Recording,
-        Self::Shortcuts,
-    ];
-    fn code(self) -> &'static str {
-        match self {
-            Self::General => "general",
-            Self::Capture => "capture",
-            Self::Recording => "recording",
-            Self::Shortcuts => "shortcuts",
-        }
-    }
-    fn from_code(value: &str) -> Option<Self> {
-        match value {
-            "general" => Some(Self::General),
-            "capture" => Some(Self::Capture),
-            "recording" => Some(Self::Recording),
-            "shortcuts" => Some(Self::Shortcuts),
-            _ => None,
-        }
-    }
     fn id(self) -> &'static str {
         match self {
             Self::General => "settings-nav-general",
@@ -132,17 +104,6 @@ impl SettingsSection {
             Self::Recording => "settings-nav-recording",
             Self::Shortcuts => "settings-nav-shortcuts",
         }
-    }
-    fn title(self, language: Language) -> &'static str {
-        t(
-            language,
-            match self {
-                Self::General => "nav.general",
-                Self::Capture => "nav.capture",
-                Self::Recording => "nav.recording",
-                Self::Shortcuts => "nav.shortcuts",
-            },
-        )
     }
     fn icon(self, selected: bool) -> &'static [u8] {
         match (self, selected) {
@@ -166,12 +127,6 @@ impl SettingsSection {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ShortcutSlot {
-    Capture,
-    Pin,
-}
-
 impl ShortcutSlot {
     fn id(self) -> &'static str {
         match self {
@@ -179,43 +134,9 @@ impl ShortcutSlot {
             Self::Pin => "settings-shortcut-pin",
         }
     }
-
-    fn title_key(self) -> &'static str {
-        match self {
-            Self::Capture => "settings.capture_hotkey",
-            Self::Pin => "settings.pin_hotkey",
-        }
-    }
-
-    fn description_key(self) -> Option<&'static str> {
-        match self {
-            Self::Capture => None,
-            Self::Pin => Some("settings.pin_hotkey_desc"),
-        }
-    }
-
-    fn value(self, settings: &AppSettings) -> &str {
-        match self {
-            Self::Capture => &settings.capture_hotkey,
-            Self::Pin => &settings.pin_hotkey,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SaveTarget {
-    Screenshots,
-    Recordings,
 }
 
 impl SaveTarget {
-    fn title_key(self) -> &'static str {
-        match self {
-            Self::Screenshots => "settings.save_location",
-            Self::Recordings => "settings.recording_location",
-        }
-    }
-
     fn open_id(self) -> &'static str {
         match self {
             Self::Screenshots => "settings-screenshot-folder-open",
@@ -236,54 +157,13 @@ impl SaveTarget {
             Self::Recordings => "settings-recording-folder-default",
         }
     }
-
-    fn selected_directory(self, settings: &AppSettings) -> Option<&PathBuf> {
-        match self {
-            Self::Screenshots => settings.screenshot_dir.as_ref(),
-            Self::Recordings => settings.recording_dir.as_ref(),
-        }
-    }
-
-    fn set_directory(self, settings: &mut AppSettings, directory: Option<PathBuf>) {
-        match self {
-            Self::Screenshots => settings.screenshot_dir = directory,
-            Self::Recordings => settings.recording_dir = directory,
-        }
-    }
-
-    fn directory(self, settings: &AppSettings) -> PathBuf {
-        match self {
-            Self::Screenshots => settings
-                .screenshot_dir
-                .clone()
-                .unwrap_or_else(storage::default_screenshot_dir),
-            Self::Recordings => settings
-                .recording_dir
-                .clone()
-                .unwrap_or_else(storage::default_recording_dir),
-        }
-    }
 }
 
 #[derive(Clone, Copy)]
 struct ToggleRow {
     id: &'static str,
     icon: &'static [u8],
-    title_key: &'static str,
-    description_key: Option<&'static str>,
-    value: bool,
-    set: fn(&mut AppSettings, bool),
-    refresh_pin: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SelectKind {
-    Language,
-    WindowBackground,
-    WindowPadding,
-    RepeatPin,
-    DoubleClick,
-    PinDoubleClick,
+    kind: ToggleKind,
 }
 
 #[derive(Clone, Copy)]
@@ -295,8 +175,7 @@ struct SelectMenu {
 
 struct RecordColorPicker {
     anchor: Bounds<Pixels>,
-    buffer: String,
-    fresh: bool,
+    buffer: RecordColorBuffer,
 }
 
 #[derive(Clone, Copy)]
@@ -426,7 +305,9 @@ impl SettingsView {
             accent: system_accent_hex(),
             last_accent: None,
             status: SettingsToast::from_message(
-                PENDING_STATUS.with(|slot| slot.borrow_mut().take()),
+                PENDING_STATUS
+                    .with(|slot| slot.borrow_mut().take())
+                    .map(|notice| notice.message(settings.language)),
             ),
             recording_shortcut: None,
             filename_input,
@@ -476,23 +357,14 @@ impl SettingsView {
                     window.is_window_active()
                 );
                 if !window.is_window_active() && this.recording_shortcut.take().is_some() {
-                    crate::hotkey::set_settings_recording(false);
+                    settings_actions::stop_shortcut_recording();
                     cx.notify();
                 }
             }));
         cx.on_release(|this, cx| {
-            crate::hotkey::set_settings_recording(false);
-            let template: String = this
-                .filename_input
-                .read(cx)
-                .value()
-                .trim()
-                .chars()
-                .take(120)
-                .collect();
-            if !template.is_empty() && template != settings_state::get().filename_template {
-                settings_state::update(|settings| settings.filename_template = template);
-            }
+            settings_actions::stop_shortcut_recording();
+            let template = this.filename_input.read(cx).value().to_string();
+            settings_actions::save_filename_template(&template);
         })
         .detach();
         start_accent_watch(cx);
@@ -553,9 +425,7 @@ fn select_section(
     view.section = section;
     view.scroll_handle.set_offset(point(px(0.0), px(0.0)));
     view.select_menu = None;
-    settings_state::update(|settings| {
-        settings.settings_section = section.code().to_owned();
-    });
+    settings_actions::select_section(section);
     cx.notify();
 }
 
@@ -717,7 +587,7 @@ pub fn open_settings_on(display: Option<DisplayId>, cx: &mut App) {
                     window.window_handle().window_id().as_u64()
                 );
                 close_view.update(cx, |this, cx| {
-                    crate::hotkey::set_settings_recording(false);
+                    settings_actions::stop_shortcut_recording();
                     commit_settings_inputs(this, window, cx);
                 });
                 let handle = window.window_handle();
@@ -752,9 +622,7 @@ pub fn open_settings_on(display: Option<DisplayId>, cx: &mut App) {
 
 #[cfg(target_os = "macos")]
 pub fn report_capture_permission_denied(cx: &mut App) {
-    let language = settings_state::get().language;
-    let message = t(language, "settings.status_capture_permission").to_owned();
-    PENDING_STATUS.with(|slot| *slot.borrow_mut() = Some(message));
+    PENDING_STATUS.with(|slot| *slot.borrow_mut() = Some(SettingsNotice::CapturePermissionDenied));
     open_settings(cx);
 }
 
@@ -1022,40 +890,23 @@ fn input_editor_style(theme: &Theme) -> InputEditorStyle {
     }
 }
 
-fn background_label_key(background: WindowBackground) -> &'static str {
-    match background {
-        WindowBackground::Transparent => "window_background.transparent",
-        WindowBackground::White => "window_background.white",
+pub(super) fn apply_toggle_action(
+    view: &mut SettingsView,
+    kind: ToggleKind,
+    cx: &mut Context<SettingsView>,
+) {
+    let outcome = settings_actions::apply_toggle(kind);
+    if outcome.clear_status {
+        view.status.clear();
     }
-}
-
-fn padding_key(padding: u32) -> &'static str {
-    match padding {
-        24 => "padding.24",
-        48 => "padding.48",
-        _ => "padding.96",
+    if outcome.refresh_pin {
+        cx.defer(crate::pin::refresh_recognition);
     }
-}
-
-fn repeat_pin_key(behavior: RepeatPinBehavior) -> &'static str {
-    match behavior {
-        RepeatPinBehavior::RestoreHistory => "settings.repeat_pin_history",
-        RepeatPinBehavior::FlashCurrent => "settings.repeat_pin_flash",
-    }
-}
-
-fn double_click_key(action: DoubleClickAction) -> &'static str {
-    match action {
-        DoubleClickAction::NoAction => "double_click.none",
-        DoubleClickAction::Copy => "double_click.copy",
-        DoubleClickAction::Pin => "double_click.pin",
-    }
-}
-
-fn pin_double_click_key(action: PinDoubleClickAction) -> &'static str {
-    match action {
-        PinDoubleClickAction::NoAction => "pin_double_click.none",
-        PinDoubleClickAction::Close => "pin_double_click.close",
+    if let Some(notice) = outcome.notice {
+        let language = view.settings().language;
+        view.show_status(notice.message(language), cx);
+    } else {
+        cx.notify();
     }
 }
 
