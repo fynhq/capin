@@ -45,6 +45,24 @@ if [ "$SIGN_IDENTITY" != "-" ]; then
     echo "signed authority is '$ACTUAL_AUTH', expected '$SIGN_IDENTITY'" >&2
     exit 1
   fi
+  # TCC pins grants to the designated requirement; a cdhash-based requirement
+  # would be invalidated by every rebuild.
+  DESIGNATED="$(codesign -dr - "$APP" 2>&1)" || {
+    echo "cannot read designated requirement: $DESIGNATED" >&2
+    exit 1
+  }
+  case "$DESIGNATED" in
+    *cdhash*)
+      echo "designated requirement is cdhash-based, TCC grants will not survive updates: $DESIGNATED" >&2
+      exit 1
+      ;;
+    *'certificate leaf = H"'*|*'certificate root = H"'*) ;;
+    *)
+      echo "designated requirement is not certificate-based: $DESIGNATED" >&2
+      exit 1
+      ;;
+  esac
+  echo "designated requirement: $DESIGNATED"
   echo "signed $APP with certificate identity $SIGN_IDENTITY ($IDENTIFIER)"
 else
   echo "signed $APP with ad-hoc identity $IDENTIFIER"
