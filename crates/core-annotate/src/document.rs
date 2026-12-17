@@ -311,6 +311,9 @@ impl AnnotationDocument {
         else {
             return false;
         };
+        if self.objects[index].style == style {
+            return false;
+        }
         self.record_before_edit();
         self.objects[index].style = style;
         true
@@ -375,6 +378,10 @@ impl AnnotationDocument {
         else {
             return false;
         };
+        if self.objects[index].shape == shape && self.objects[index].style == style {
+            self.selected = Some(id);
+            return false;
+        }
         self.record_before_edit();
         self.objects[index].shape = shape;
         self.objects[index].style = style;
@@ -765,6 +772,29 @@ mod tests {
 
         assert_eq!(doc.object(rect).unwrap().style.color, 0x34C759FF);
         assert_eq!(doc.object(text).unwrap().style.color, 0x0A84FFFF);
+    }
+
+    #[test]
+    fn unchanged_style_and_shape_updates_do_not_record_history() {
+        let mut doc = document();
+        let id = doc.add(
+            Shape::Rect(PhysicalRect::new(10, 10, 50, 50)),
+            AnnotationStyle::default(),
+        );
+        doc.add(
+            Shape::Rect(PhysicalRect::new(0, 0, 5, 5)),
+            AnnotationStyle::default(),
+        );
+        assert!(doc.undo());
+        assert!(doc.can_redo());
+        let serial = doc.history_serial();
+        let style = doc.object(id).unwrap().style;
+        let shape = doc.object(id).unwrap().shape.clone();
+        doc.select(Some(id));
+        assert!(!doc.update_selected_style(style));
+        assert!(!doc.update_shape(id, shape, style));
+        assert_eq!(doc.history_serial(), serial);
+        assert!(doc.can_redo());
     }
 
     #[test]

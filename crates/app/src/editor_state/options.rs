@@ -49,11 +49,7 @@ impl EditorOptions {
             ellipse_filled: settings.annotation_ellipse_filled,
             shape_ellipse: settings.annotation_rect_ellipse,
             spotlight_intensity: settings.annotation_spotlight_intensity,
-            palette: if settings.annotation_uniform_color {
-                [settings.annotation_color; settings_state::ANNOTATION_COLOR_TOOL_COUNT]
-            } else {
-                settings.annotation_colors
-            },
+            palette: AnnotationColorTool::ALL.map(|tool| settings.annotation_color_for(tool)),
             uniform_color: settings.annotation_uniform_color,
             active_color_tool,
         }

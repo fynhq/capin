@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use super::export_pipeline::{RenderMode, RenderedExport, RenderedOutput, RenderedPin};
+use super::export_pipeline::{RenderMode, Rendered};
 use super::*;
 
 struct PreparedExport {
@@ -236,7 +236,7 @@ impl EditorView {
             let prepared = cx
                 .background_executor()
                 .spawn(async move {
-                    let RenderedPin {
+                    let Rendered {
                         document,
                         pin,
                         hash,
@@ -245,8 +245,12 @@ impl EditorView {
                         scale,
                         pin_padding,
                         stored_effects,
-                        pin_shadow_always,
-                    } = export_pipeline::render_pin(inputs)?;
+                        region_pin,
+                        ..
+                    } = export_pipeline::render(inputs, RenderMode::Both)
+                        .map_err(|error| error.to_string())?;
+                    let pin = pin.ok_or_else(|| "missing pin render output".to_owned())?;
+                    let hash = hash.ok_or_else(|| "missing export hash".to_owned())?;
                     Ok::<_, String>(PreparedPin {
                         document,
                         export: history,
@@ -256,7 +260,7 @@ impl EditorView {
                         scale,
                         pin_padding,
                         stored_effects,
-                        pin_shadow_always,
+                        pin_shadow_always: region_pin,
                     })
                 })
                 .await;
@@ -300,6 +304,11 @@ impl EditorView {
                             .and_then(|inline| inline.display)
                             .map(|display| MonitorId::from_raw(u64::from(display)))
                     });
+                let standalone_handle = if this.standalone_window() {
+                    crate::editor::window_handle_for(&cx.entity())
+                } else {
+                    None
+                };
                 if inline_host.is_some() {
                     this.release_images(cx);
                 }
@@ -315,6 +324,9 @@ impl EditorView {
                 cx.defer(move |cx| {
                     if inline_host.is_some() {
                         crate::windows::close_capture_auxiliary(cx, handles);
+                        if let Some(handle) = standalone_handle {
+                            let _ = handle.update(cx, |_, window, _| window.remove_window());
+                        }
                     }
                     if let Some(bytes) = export {
                         crate::capture_history::record_png_bytes(
@@ -373,20 +385,19 @@ impl EditorView {
             let rendered = cx
                 .background_executor()
                 .spawn(async move {
-                    let rendered = export_pipeline::render_inputs(inputs, RenderMode::Standard)
-                        .map_err(|error| error.to_string())?;
-                    let RenderedExport {
-                        output,
+                    let rendered =
+                        export_pipeline::render(inputs, RenderMode::Standard)
+                            .map_err(|error| error.to_string())?;
+                    let Rendered {
+                        standard,
                         hash,
                         record_history,
                         pin_shadow,
                         scale,
                         ..
                     } = rendered;
-                    let output = match output {
-                        RenderedOutput::Standard(output) => output,
-                        _ => return Err("unexpected standard render output".to_owned()),
-                    };
+                    let output =
+                        standard.ok_or_else(|| "unexpected standard render output".to_owned())?;
                     let hash = hash.ok_or_else(|| "missing export hash".to_owned())?;
                     let (output, bytes, path) = if copy {
                         let bytes = image_util::encode_png(&output)
@@ -470,9 +481,7 @@ impl EditorView {
                     started.elapsed().as_millis()
                 );
                 if close && this.inline.is_some() {
-                    this.release_images(cx);
-                    let handles = cx.windows();
-                    cx.defer(move |cx| crate::windows::close_capture_auxiliary(cx, handles));
+                    this.close_after_action(cx);
                 } else {
                     cx.notify();
                 }
@@ -500,28 +509,25 @@ fn export_pin_update(view: &mut EditorView, cx: &mut Context<EditorView>) {
         let prepared = cx
             .background_executor()
             .spawn(async move {
-                let rendered = export_pipeline::render_inputs(inputs, RenderMode::PinOnly)
+                let rendered = export_pipeline::render(inputs, RenderMode::PinOnly)
                     .map_err(|error| error.to_string())?;
-                let RenderedExport {
+                let Rendered {
                     document,
-                    output,
+                    pin,
                     scale,
                     pin_padding,
                     stored_effects,
-                    pin_shadow_always,
+                    region_pin,
                     ..
                 } = rendered;
-                let pin = match output {
-                    RenderedOutput::Pin(pin) => pin,
-                    _ => return Err("unexpected pin render output".to_owned()),
-                };
+                let pin = pin.ok_or_else(|| "unexpected pin render output".to_owned())?;
                 Ok::<_, String>(PreparedPinUpdate {
                     document,
                     pin,
                     scale,
                     pin_padding,
                     stored_effects,
-                    pin_shadow_always,
+                    pin_shadow_always: region_pin,
                 })
             })
             .await;
@@ -564,9 +570,7 @@ fn export_pin_update(view: &mut EditorView, cx: &mut Context<EditorView>) {
                 started.elapsed().as_millis()
             );
             if pin_ok && this.inline.is_some() {
-                this.release_images(cx);
-                let handles = cx.windows();
-                cx.defer(move |cx| crate::windows::close_capture_auxiliary(cx, handles));
+                this.close_after_action(cx);
             } else {
                 cx.notify();
             }

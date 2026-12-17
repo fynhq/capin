@@ -65,6 +65,7 @@ fn close_matching(
         if keep_id == Some(handle.window_id())
             || crate::pin::is_pin_window(&handle)
             || crate::record::owns_window(&handle)
+            || crate::editor::is_standalone_editor_window(&handle)
             || (preserve_settings && is_settings_window(&handle))
         {
             continue;

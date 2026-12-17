@@ -118,17 +118,35 @@ struct PanDraft {
 }
 
 thread_local! {
-    static EDITOR_VIEWS: std::cell::RefCell<Vec<(WeakEntity<EditorView>, AnyWindowHandle)>> =
+    static EDITOR_VIEWS: std::cell::RefCell<Vec<(WeakEntity<EditorView>, AnyWindowHandle, bool)>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
-pub(crate) fn register_view(view: &Entity<EditorView>, window: &Window) {
+pub(crate) fn register_view(view: &Entity<EditorView>, window: &Window, standalone: bool) {
     let handle = window.window_handle();
     EDITOR_VIEWS.with(|views| {
         let mut views = views.borrow_mut();
-        views.retain(|(weak, _)| weak.upgrade().is_some());
-        views.push((view.downgrade(), handle));
+        views.retain(|(weak, _, _)| weak.upgrade().is_some());
+        views.push((view.downgrade(), handle, standalone));
     });
+}
+
+pub(crate) fn is_standalone_editor_window(handle: &AnyWindowHandle) -> bool {
+    EDITOR_VIEWS.with(|views| {
+        views.borrow().iter().any(|(weak, open, standalone)| {
+            *standalone && weak.upgrade().is_some() && open.window_id() == handle.window_id()
+        })
+    })
+}
+
+pub(crate) fn window_handle_for(view: &Entity<EditorView>) -> Option<AnyWindowHandle> {
+    let id = view.entity_id();
+    EDITOR_VIEWS.with(|views| {
+        views.borrow().iter().find_map(|(weak, handle, _)| {
+            let open = weak.upgrade()?;
+            (open.entity_id() == id).then_some(*handle)
+        })
+    })
 }
 
 pub(crate) fn release_images_for_windows(
@@ -140,7 +158,7 @@ pub(crate) fn release_images_for_windows(
         views
             .borrow()
             .iter()
-            .filter_map(|(weak, handle)| Some((weak.upgrade()?, *handle)))
+            .filter_map(|(weak, handle, _)| Some((weak.upgrade()?, *handle)))
             .collect()
     });
     for (view, handle) in entries {
@@ -157,7 +175,7 @@ pub(crate) fn release_images_for_windows(
     EDITOR_VIEWS.with(|views| {
         views
             .borrow_mut()
-            .retain(|(weak, _)| weak.upgrade().is_some());
+            .retain(|(weak, _, _)| weak.upgrade().is_some());
     });
 }
 
@@ -166,7 +184,7 @@ pub(crate) fn has_open_editors() -> bool {
         views
             .borrow()
             .iter()
-            .any(|(view, _)| view.upgrade().is_some())
+            .any(|(view, _, _)| view.upgrade().is_some())
     })
 }
 
@@ -174,10 +192,10 @@ pub(crate) fn has_open_editors() -> bool {
 pub(crate) fn pin_current(cx: &mut App) -> bool {
     let views: Vec<Entity<EditorView>> = EDITOR_VIEWS.with(|views| {
         let mut views = views.borrow_mut();
-        views.retain(|(weak, _)| weak.upgrade().is_some());
+        views.retain(|(weak, _, _)| weak.upgrade().is_some());
         views
             .iter()
-            .filter_map(|(weak, _)| weak.upgrade())
+            .filter_map(|(weak, _, _)| weak.upgrade())
             .collect()
     });
     for view in views.into_iter().rev() {
@@ -569,6 +587,26 @@ impl EditorView {
         }
     }
 
+    pub(super) fn standalone_window(&self) -> bool {
+        self.inline.is_some_and(|inline| inline.capture.is_none())
+    }
+
+    pub(super) fn close_after_action(&mut self, cx: &mut Context<Self>) {
+        self.release_images(cx);
+        let handles = cx.windows();
+        let handle = if self.standalone_window() {
+            window_handle_for(&cx.entity())
+        } else {
+            None
+        };
+        cx.defer(move |cx| {
+            crate::windows::close_capture_auxiliary(cx, handles);
+            if let Some(handle) = handle {
+                let _ = handle.update(cx, |_, window, _| window.remove_window());
+            }
+        });
+    }
+
     pub(crate) fn image_view_rect(&self, _window: &Window) -> Bounds<Pixels> {
         let Some(inline) = &self.inline else {
             return Bounds {
@@ -833,7 +871,7 @@ fn open_inline_editor_window(
                         editor.update(cx, |this, cx| this.show_status(message, cx));
                     }
                     let focus = editor.read(cx).focus_handle.clone();
-                    register_view(&editor, window);
+                    register_view(&editor, window, true);
                     editor.update(cx, |this, cx| {
                         this.observe_appearance(window, cx);
                         this.watch_close(window, cx);
@@ -906,7 +944,10 @@ fn finish_pointer_gestures(
         changed = true;
     }
     if view.resize_draft.is_some() {
-        if let Some(point) = view.resize_draft.as_ref().map(|draft| draft.current) {
+        let point = view
+            .to_image_point(event.position, window)
+            .or_else(|| view.resize_draft.as_ref().map(|draft| draft.current));
+        if let Some(point) = point {
             view.finish_resize(point, cx);
         } else {
             view.state.cancel_resize();
@@ -1072,8 +1113,9 @@ fn paint_shape(
             let top = rect.origin.y as f32;
             let right = left + rect.size.width as f32;
             let bottom = top + rect.size.height as f32;
-            let radius =
-                (style.corner_radius * scale).clamp(0.0, (right - left).min(bottom - top) / 2.0);
+            let radius = style
+                .corner_radius
+                .clamp(0.0, (right - left).min(bottom - top) / 2.0);
             let mut builder = if style.filled {
                 PathBuilder::fill()
             } else {
@@ -1139,7 +1181,8 @@ fn paint_shape(
             let top = rect.origin.y as f32;
             let right = left + rect.size.width as f32;
             let bottom = top + rect.size.height as f32;
-            let radius = (style.highlighter_radius * scale)
+            let radius = style
+                .highlighter_radius
                 .clamp(0.0, (right - left).min(bottom - top) / 2.0);
             let mut builder = PathBuilder::fill();
             push_preview_rounded_rect(&mut builder, &to_point, left, top, right, bottom, radius);

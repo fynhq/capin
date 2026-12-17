@@ -34,6 +34,12 @@ fn apply_crop_result(
     if let Some(inline) = view.inline.as_mut() {
         shift_inline_capture(inline, rect);
     }
+    if let Some(inline) = view.inline {
+        view.ui_scale = fit_ui_scale(
+            view.image_size.width,
+            f32::from(inline.image_rect.size.width),
+        );
+    }
     view.refit_zoomable_view();
     view.reset_view(cx);
 }

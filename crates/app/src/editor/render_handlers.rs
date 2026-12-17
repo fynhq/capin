@@ -655,23 +655,11 @@ pub(super) fn handle_editor_key(
         if canvas::cancel_annotation_state(view, cx) {
             return;
         }
-        view.release_images(cx);
-        if view.inline.is_some() {
-            let handles = cx.windows();
-            cx.defer(move |cx| crate::windows::close_capture_auxiliary(cx, handles));
-        } else {
-            window.remove_window();
-        }
+        view.close_after_action(cx);
         return;
     }
     if command && matches!(key, "w" | "q") {
-        view.release_images(cx);
-        if view.inline.is_some() {
-            let handles = cx.windows();
-            cx.defer(move |cx| crate::windows::close_capture_auxiliary(cx, handles));
-        } else {
-            window.remove_window();
-        }
+        view.close_after_action(cx);
         return;
     }
     if key == "delete" || key == "backspace" {

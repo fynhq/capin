@@ -189,14 +189,8 @@ pub(super) fn toolbar(
         .justify_center()
         .hover(move |style| style.bg(hover))
         .active(|style| style.opacity(0.85))
-        .on_click(cx.listener(|this, _, window, cx| {
-            this.release_images(cx);
-            if this.inline.is_some() {
-                let handles = cx.windows();
-                cx.defer(move |cx| crate::windows::close_capture_auxiliary(cx, handles));
-            } else {
-                window.remove_window();
-            }
+        .on_click(cx.listener(|this, _, _window, cx| {
+            this.close_after_action(cx);
         }))
         .child(icons::icon(icons::CLOSE, crate::ui::TOOL_ICON, muted))
         .into_any_element();

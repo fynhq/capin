@@ -546,11 +546,15 @@ impl EditorView {
                 capture.target = target;
             }
         }
-        self.refresh_frame_images(cx);
+        if self.full_canvas.is_none() {
+            self.refresh_frame_images(cx);
+        }
         self.text_edit = None;
         self.draft = None;
         self.move_draft = None;
         self.resize_draft = None;
+        self.polyline_draft = None;
+        self.region_adjust.cancel();
         self.pan_draft = None;
         self.crop_mode = false;
         self.crop_draft = None;

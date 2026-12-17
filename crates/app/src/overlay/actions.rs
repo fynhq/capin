@@ -321,7 +321,7 @@ impl OverlayView {
                 });
                 let focus = editor.read(cx).focus_handle.clone();
                 window.focus(&focus, cx);
-                crate::editor::register_view(&editor, window);
+                crate::editor::register_view(&editor, window, false);
                 editor.update(cx, |this, cx| {
                     this.observe_appearance(window, cx);
                     this.watch_close(window, cx);

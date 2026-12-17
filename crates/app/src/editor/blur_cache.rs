@@ -8,8 +8,22 @@ use super::*;
 #[derive(Default)]
 pub(super) struct BlurCache {
     previews: Vec<(AnnotationId, PhysicalRect, Arc<RenderImage>)>,
-    key: Option<(u64, usize, Option<PhysicalRect>)>,
-    draft: Option<(PhysicalRect, u32, Arc<RenderImage>)>,
+    key: Option<(u64, u64, usize, Option<PhysicalRect>)>,
+    draft: Option<(usize, PhysicalRect, u32, Arc<RenderImage>)>,
+}
+
+fn blur_layout_signature(document: &AnnotationDocument) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    document.objects().len().hash(&mut hasher);
+    for annotation in document.objects() {
+        if let Shape::Blur(rect) = annotation.shape {
+            annotation.id.hash(&mut hasher);
+            rect.hash(&mut hasher);
+            annotation.style.blur_radius.hash(&mut hasher);
+        }
+    }
+    hasher.finish()
 }
 
 impl BlurCache {
@@ -26,6 +40,7 @@ impl BlurCache {
     ) {
         let key = (
             document.history_serial(),
+            blur_layout_signature(document),
             Arc::as_ptr(frame) as usize,
             selection,
         );
@@ -58,6 +73,7 @@ impl BlurCache {
                     .collect();
             }
             Err(error) => {
+                self.key = None;
                 crate::logging::log_warn!("editor", "failed to rasterize blur previews: {error}");
             }
         }
@@ -76,7 +92,9 @@ impl BlurCache {
         radius: u32,
         cx: &mut Context<EditorView>,
     ) -> Option<(PhysicalRect, Arc<RenderImage>)> {
-        if let Some((cached_rect, cached_radius, image)) = &self.draft
+        let frame_ptr = Arc::as_ptr(frame) as usize;
+        if let Some((cached_frame, cached_rect, cached_radius, image)) = &self.draft
+            && *cached_frame == frame_ptr
             && *cached_rect == rect
             && *cached_radius == radius
         {
@@ -99,8 +117,10 @@ impl BlurCache {
             clamped.size.height,
         );
         let image = image_util::render_image(blurred);
-        let old = self.draft.replace((placed, radius, image.clone()));
-        if let Some((_, _, old_image)) = old {
+        let old = self
+            .draft
+            .replace((frame_ptr, placed, radius, image.clone()));
+        if let Some((_, _, _, old_image)) = old {
             cx.defer(move |cx| {
                 cx.drop_image(old_image, None);
             });
@@ -116,7 +136,7 @@ impl BlurCache {
             for (_, _, image) in old_previews {
                 cx.drop_image(image, None);
             }
-            if let Some((_, _, image)) = old_draft {
+            if let Some((_, _, _, image)) = old_draft {
                 cx.drop_image(image, None);
             }
         });
@@ -126,7 +146,7 @@ impl BlurCache {
         for (_, _, image) in &self.previews {
             cx.drop_image(image.clone(), None);
         }
-        if let Some((_, _, image)) = &self.draft {
+        if let Some((_, _, _, image)) = &self.draft {
             cx.drop_image(image.clone(), None);
         }
     }

@@ -53,6 +53,45 @@ fn highlighter_forces_translucent_wash_and_fixed_width() {
 }
 
 #[test]
+fn highlighter_color_pick_keeps_other_tools_opaque() {
+    let mut state = state();
+    state.uniform_color = true;
+    state.tool = Tool::Highlighter;
+    state.apply_color(0x34C759FF);
+
+    assert_eq!(state.palette[0], 0x34C759FF);
+    assert_eq!(
+        state.effective_style().color & 0xFF,
+        core_annotate::HIGHLIGHTER_ALPHA
+    );
+    state.tool = Tool::Rect;
+    assert_eq!(state.effective_style().color, 0x34C759FF);
+}
+
+#[test]
+fn recoloring_a_selected_highlighter_keeps_its_alpha_only_on_the_object() {
+    let mut state = state();
+    state.uniform_color = true;
+    state.tool = Tool::Highlighter;
+    let style = AnnotationStyle {
+        color: core_annotate::highlighter_color(0xFF3B30FF),
+        ..state.effective_style()
+    };
+    let id = state.document.add(
+        Shape::HighlighterBox(PhysicalRect::new(10, 10, 40, 20)),
+        style,
+    );
+    state.select_annotation(Some(id));
+    state.apply_color(0x0A84FFFF);
+
+    let object_color = state.document.object(id).unwrap().style.color;
+    assert_eq!(object_color, 0x0A84FF00 | core_annotate::HIGHLIGHTER_ALPHA);
+    assert_eq!(state.palette[0], 0x0A84FFFF);
+    state.tool = Tool::Arrow;
+    assert_eq!(state.effective_style().color, 0x0A84FFFF);
+}
+
+#[test]
 fn arrow_style_uses_the_arrow_width_and_heads() {
     let mut state = state();
     state.tool = Tool::Arrow;
@@ -310,8 +349,46 @@ fn utf16_offsets_round_trip_through_multibyte_text() {
     assert_eq!(edit.offset_from_utf16(3), 5);
     assert_eq!(edit.offset_to_utf16(1), 1);
     assert_eq!(edit.offset_to_utf16(5), 3);
+    assert_eq!(edit.offset_to_utf16(2), 1);
     assert_eq!(edit.range_from_utf16(&(1..3)), 1..5);
     assert_eq!(edit.range_to_utf16(&(1..5)), 1..3);
+}
+
+#[test]
+fn deleting_text_clears_a_stale_marked_range() {
+    let mut state = state();
+    let mut edit = TextEdit::start(
+        PhysicalPoint::new(0, 0),
+        PhysicalSize::new(200, 100),
+        AnnotationStyle::default(),
+    );
+    edit.replace(None, "café", true);
+    assert!(edit.marked.is_some());
+    edit.move_cursor(0, false);
+    state.text_edit = Some(edit);
+    assert!(state.delete_text());
+    assert!(state.text_edit.as_ref().unwrap().marked.is_none());
+    assert!(state.commit_text());
+    assert!(!state.document.objects().is_empty());
+}
+
+#[test]
+fn unchanged_style_edits_keep_history_and_redo() {
+    let mut state = state();
+    let id = state
+        .document
+        .add(rect(10, 10, 20, 20), AnnotationStyle::default());
+    state.document.select(Some(id));
+    state
+        .document
+        .add(rect(50, 50, 10, 10), AnnotationStyle::default());
+    assert!(state.document.undo());
+    assert!(state.document.can_redo());
+    state.select_annotation(Some(id));
+    let serial = state.document.history_serial();
+    assert!(state.apply_color(0xFF3B30FF).is_some());
+    assert_eq!(state.document.history_serial(), serial);
+    assert!(state.document.can_redo());
 }
 
 #[test]

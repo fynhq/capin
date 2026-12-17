@@ -243,11 +243,18 @@ impl TextEdit {
     }
 
     pub(crate) fn offset_to_utf16(&self, offset: usize) -> usize {
-        let offset = offset.min(self.content.len());
+        let offset = self.clamp_range(offset..offset).start;
         self.content[..offset]
             .chars()
             .map(|ch| ch.len_utf16())
             .sum()
+    }
+
+    pub(crate) fn clamp_range(&self, range: Range<usize>) -> Range<usize> {
+        let len = self.content.len();
+        let start = floor_char_boundary(&self.content, range.start.min(len));
+        let end = floor_char_boundary(&self.content, range.end.min(len)).max(start);
+        start..end
     }
 
     pub(crate) fn range_from_utf16(&self, range: &Range<usize>) -> Range<usize> {
@@ -268,6 +275,7 @@ impl TextEdit {
             .or_else(|| self.marked.take())
             .or_else(|| (!selection.is_empty()).then_some(selection))
             .unwrap_or(self.cursor_utf8()..self.cursor_utf8());
+        let range = self.clamp_range(range);
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
         self.content.replace_range(range.clone(), &text);
         self.cursor = range.start + text.len();
@@ -300,6 +308,14 @@ pub(crate) fn previous_char_boundary(content: &str, cursor: usize) -> usize {
         boundary = index;
     }
     boundary
+}
+
+fn floor_char_boundary(content: &str, offset: usize) -> usize {
+    let mut offset = offset.min(content.len());
+    while offset > 0 && !content.is_char_boundary(offset) {
+        offset -= 1;
+    }
+    offset
 }
 
 pub(crate) fn next_char_boundary(content: &str, cursor: usize) -> usize {
@@ -418,7 +434,7 @@ impl EditorState {
     pub(crate) fn effective_style(&self) -> AnnotationStyle {
         let mut style = self.style;
         if let Some(tool) = self.tool.color_tool() {
-            style.color = (self.tool_color(tool) & 0xFFFFFF00) | (style.color & 0xFF);
+            style.color = self.tool_color(tool);
         }
         match self.tool {
             Tool::Rect => style.stroke_width = self.rect_stroke_width,
@@ -426,7 +442,7 @@ impl EditorState {
             _ => {}
         }
         if self.tool == Tool::Highlighter {
-            style.color = (style.color & 0xFFFFFF00) | core_annotate::HIGHLIGHTER_ALPHA;
+            style.color = core_annotate::highlighter_color(style.color);
             style.stroke_width = 12.0;
         }
         style.filled = self.tool == Tool::Rect
@@ -695,24 +711,10 @@ impl EditorState {
 
     pub(crate) fn apply_color(&mut self, color: u32) -> Option<EditorPreference> {
         let tool = self.palette_color_tool();
-        let alpha = self
-            .document
-            .selected()
-            .and_then(|id| self.document.object(id))
-            .map(|annotation| annotation.style.color & 0xFF)
-            .unwrap_or_else(|| {
-                if tool == AnnotationColorTool::Highlighter {
-                    core_annotate::HIGHLIGHTER_ALPHA
-                } else {
-                    self.style.color & 0xFF
-                }
-            });
-        let applied = (color & 0xFFFFFF00) | alpha;
-        self.style.color = (self.style.color & 0xFFFFFF00) | alpha;
         if self.uniform_color {
-            self.palette = [applied; settings_state::ANNOTATION_COLOR_TOOL_COUNT];
+            self.palette = [color; settings_state::ANNOTATION_COLOR_TOOL_COUNT];
         } else {
-            self.palette[tool.index()] = applied;
+            self.palette[tool.index()] = color;
         }
 
         if let Some(mut style) = self
@@ -721,9 +723,11 @@ impl EditorState {
             .and_then(|id| self.document.object(id))
             .map(|annotation| annotation.style)
         {
-            style.color = applied;
+            style.color = (color & 0xFFFFFF00) | (style.color & 0xFF);
             self.edit_document(|document| document.update_selected_style(style));
             self.style = style;
+        } else {
+            self.style.color = color;
         }
 
         Some(EditorPreference::Color { tool, color })
@@ -1229,12 +1233,13 @@ impl EditorState {
         let Some(mut edit) = self.text_edit.take() else {
             return false;
         };
-        if let Some(range) = edit.marked.take()
-            && range.end <= edit.content.len()
-        {
-            edit.content.replace_range(range.clone(), "");
-            edit.cursor = range.start;
-            edit.anchor = range.start;
+        if let Some(range) = edit.marked.take() {
+            let range = edit.clamp_range(range);
+            if !range.is_empty() {
+                edit.content.replace_range(range.clone(), "");
+                edit.cursor = range.start;
+                edit.anchor = range.start;
+            }
         }
         let text = edit.content.trim_end().to_owned();
         if text.is_empty() {
@@ -1275,9 +1280,12 @@ impl EditorState {
             }
         });
         if let Some(range) = range {
-            edit.content.replace_range(range.clone(), "");
-            edit.cursor = range.start;
-            edit.anchor = range.start;
+            let range = edit.clamp_range(range);
+            if !range.is_empty() {
+                edit.content.replace_range(range.clone(), "");
+                edit.cursor = range.start;
+                edit.anchor = range.start;
+            }
         }
         true
     }
@@ -1294,9 +1302,11 @@ impl EditorState {
             (cursor < edit.content.len()).then(|| cursor..edit.next_boundary())
         };
         if let Some(range) = range {
+            let range = edit.clamp_range(range);
             edit.content.replace_range(range.clone(), "");
             edit.cursor = range.start;
             edit.anchor = range.start;
+            edit.marked = None;
         }
         true
     }
