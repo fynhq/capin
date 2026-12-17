@@ -140,6 +140,17 @@ fn is_image_path(path: &Path) -> bool {
 pub(super) fn clipboard_text_signature(cx: &mut App) -> Option<u64> {
     let item = cx.read_from_clipboard()?;
     for entry in item.entries() {
+        match entry {
+            ClipboardEntry::Image(_) => return None,
+            ClipboardEntry::ExternalPaths(paths)
+                if paths.0.iter().any(|path| is_image_path(path)) =>
+            {
+                return None;
+            }
+            _ => {}
+        }
+    }
+    for entry in item.entries() {
         let ClipboardEntry::String(text) = entry else {
             continue;
         };

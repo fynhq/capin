@@ -10,7 +10,8 @@ pub(crate) fn pin_last(cx: &mut App) {
         LAST_PIN_TRIGGER.with(|slot| slot.set(None));
         PIN_WALK_EXHAUSTED.with(|slot| slot.set(false));
     }
-    if PIN_WALK_EXHAUSTED.with(|slot| slot.get()) {
+    let restart = PIN_WALK_EXHAUSTED.with(|slot| slot.get());
+    if restart {
         LAST_PIN_TRIGGER.with(|slot| slot.set(None));
         PIN_WALK_EXHAUSTED.with(|slot| slot.set(false));
     }
@@ -50,7 +51,11 @@ pub(crate) fn pin_last(cx: &mut App) {
                 );
                 pin_image(clipboard_image, cx);
             } else if let Some(image) = crate::capture_history::latest() {
-                pin_image(image, cx);
+                if restart {
+                    pin_latest(image, cx);
+                } else {
+                    pin_image(image, cx);
+                }
             }
             return;
         }
@@ -82,7 +87,11 @@ pub(crate) fn pin_last(cx: &mut App) {
                 }
                 open_text_pin(text, cx);
             } else if let Some(image) = crate::capture_history::latest() {
-                pin_image(image, cx);
+                if restart {
+                    pin_latest(image, cx);
+                } else {
+                    pin_image(image, cx);
+                }
             } else {
                 open_text_pin(text, cx);
             }
@@ -96,7 +105,11 @@ pub(crate) fn pin_last(cx: &mut App) {
         return;
     }
     if let Some(image) = crate::capture_history::latest() {
-        pin_image(image, cx);
+        if restart {
+            pin_latest(image, cx);
+        } else {
+            pin_image(image, cx);
+        }
     } else {
         log_warn!("pin", "no clipboard content or recent capture to pin");
     }
@@ -147,6 +160,16 @@ fn pin_history_step(cx: &mut App) -> bool {
     }
     mark_walk();
     true
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+fn pin_latest(image: crate::capture_history::HistoryImage, cx: &mut App) {
+    let hash = image.hash;
+    LAST_PIN_TRIGGER.with(|slot| slot.set(Some(hash)));
+    if !flash_existing_pin(hash, cx) {
+        open_history_pin(image, cx);
+    }
+    mark_walk();
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]

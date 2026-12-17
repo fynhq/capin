@@ -295,24 +295,48 @@ fn perform_pin_action(id: u64, action: PinMenuAction, cx: &mut App) {
 }
 
 fn rotate_pin(id: u64, entity: &Entity<PinView>, window_handle: AnyWindowHandle, cx: &mut App) {
-    let (frame, zoom) = {
+    let (frame, zoom, display_id) = {
         let view = entity.read(cx);
-        (view.frame_for_action(), view.values.borrow().zoom)
+        let display_id = PINS.with(|pins| pins.borrow().get(&id).and_then(|state| state.display));
+        (
+            view.frame_for_action(),
+            view.values.borrow().zoom,
+            display_id,
+        )
     };
     let Some(frame) = frame else {
         return;
     };
     let rotated = frame.rotated_cw();
     let hash = crate::capture_history::hash_frame(&rotated);
-    let width = rotated.width() as f32 * zoom;
-    let height = rotated.height() as f32 * zoom;
-    let Ok(origin) = window_handle.update(cx, |_, window, _| window.bounds().origin) else {
+    let display = display_id
+        .and_then(|id| cx.displays().into_iter().find(|display| display.id() == id))
+        .map(|display| display.bounds())
+        .or_else(|| cx.primary_display().map(|display| display.bounds()));
+    let Ok((window_bounds, scale)) =
+        window_handle.update(cx, |_, window, _| (window.bounds(), window.scale_factor()))
+    else {
         return;
     };
-    let bounds = Bounds {
-        origin,
-        size: size(px(width), px(height)),
-    };
+    let fit = super::pin_display::fit_zoom_limit(
+        rotated.width(),
+        rotated.height(),
+        display.map_or(0.0, |bounds| f32::from(bounds.size.width)),
+        display.map_or(0.0, |bounds| f32::from(bounds.size.height)),
+        scale,
+    );
+    let zoom = zoom.clamp(super::pin_display::pin_zoom_floor(fit, scale), fit);
+    let width = rotated.width() as f32 * zoom;
+    let height = rotated.height() as f32 * zoom;
+    let center_x = f32::from(window_bounds.origin.x) + f32::from(window_bounds.size.width) / 2.0;
+    let center_y = f32::from(window_bounds.origin.y) + f32::from(window_bounds.size.height) / 2.0;
+    let bounds = super::pin_display::clamp_bounds_to_display(
+        Bounds {
+            origin: point(px(center_x - width / 2.0), px(center_y - height / 2.0)),
+            size: size(px(width), px(height)),
+        },
+        display,
+    );
     if !persist_rotated_image(id, &rotated, hash, bounds) {
         entity.update(cx, |view, cx| {
             let language = settings_state::get().language;
@@ -320,10 +344,14 @@ fn rotate_pin(id: u64, entity: &Entity<PinView>, window_handle: AnyWindowHandle,
         });
         return;
     }
+    let origin_x = f32::from(bounds.origin.x).round() as i32;
+    let origin_y = f32::from(bounds.origin.y).round() as i32;
     let _ = window_handle.update(cx, |_, window, _| {
-        window.resize(size(px(width), px(height)))
+        window.resize(size(px(width), px(height)));
+        let _ = platform_window::move_window_to(&*window, origin_x, origin_y);
     });
     entity.update(cx, |view, cx| {
+        view.values.borrow_mut().zoom = zoom;
         view.replace_image(Arc::new(rotated), hash, cx)
     });
 }

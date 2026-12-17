@@ -103,7 +103,11 @@ fn image_name(entry: &PersistedPin) -> Option<String> {
         .map(|name| name.to_string_lossy().into_owned())
 }
 
-pub(super) fn enforce_limit(directory: &Path, entries: &mut Vec<PersistedPin>) {
+pub(super) fn enforce_limit(
+    directory: &Path,
+    entries: &mut Vec<PersistedPin>,
+    protected: &HashSet<String>,
+) {
     entries.sort_by_key(|entry| entry.id);
     entries.dedup_by_key(|entry| entry.id);
     let removed: Vec<PersistedPin> = if entries.len() > MAX_PERSISTED_PINS {
@@ -112,7 +116,8 @@ pub(super) fn enforce_limit(directory: &Path, entries: &mut Vec<PersistedPin>) {
     } else {
         Vec::new()
     };
-    let kept: HashSet<String> = entries.iter().filter_map(image_name).collect();
+    let mut kept: HashSet<String> = entries.iter().filter_map(image_name).collect();
+    kept.extend(protected.iter().cloned());
     for entry in &removed {
         if let Some(name) = image_name(entry)
             && !kept.contains(&name)
@@ -154,6 +159,7 @@ pub(super) fn is_usable(entry: &PersistedPin, directory: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use super::{
@@ -291,7 +297,7 @@ mod tests {
             std::fs::write(directory.join(format!("pin-{id}.png")), b"png").unwrap();
             entries.push(image_entry(id));
         }
-        enforce_limit(&directory, &mut entries);
+        enforce_limit(&directory, &mut entries, &HashSet::new());
         assert_eq!(entries.len(), MAX_PERSISTED_PINS);
         assert_eq!(entries[0].id, 6);
         for id in 1..=5 {
@@ -311,7 +317,7 @@ mod tests {
         std::fs::write(directory.join("notes.txt"), b"keep").unwrap();
         std::fs::write(directory.join("pins.json"), b"[]").unwrap();
         let mut entries = vec![image_entry(1)];
-        enforce_limit(&directory, &mut entries);
+        enforce_limit(&directory, &mut entries, &HashSet::new());
         assert!(directory.join("pin-1.png").exists());
         assert!(!directory.join("pin-999.png").exists());
         assert!(directory.join("notes.txt").exists());
@@ -331,9 +337,24 @@ mod tests {
         for id in 3..=(MAX_PERSISTED_PINS as u64 + 1) {
             entries.push(image_entry(id));
         }
-        enforce_limit(&directory, &mut entries);
+        enforce_limit(&directory, &mut entries, &HashSet::new());
         assert_eq!(entries.len(), MAX_PERSISTED_PINS);
         assert!(directory.join("pin-shared.png").exists());
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn orphan_sweep_keeps_protected_in_flight_files() {
+        let directory = temp_dir();
+        std::fs::write(directory.join("pin-1.png"), b"png").unwrap();
+        std::fs::write(directory.join("pin-2.png"), b"png").unwrap();
+        std::fs::write(directory.join("pin-999.png"), b"png").unwrap();
+        let mut entries = vec![image_entry(1)];
+        let protected: HashSet<String> = ["pin-2.png".to_owned()].into_iter().collect();
+        enforce_limit(&directory, &mut entries, &protected);
+        assert!(directory.join("pin-1.png").exists());
+        assert!(directory.join("pin-2.png").exists());
+        assert!(!directory.join("pin-999.png").exists());
         let _ = std::fs::remove_dir_all(directory);
     }
 }

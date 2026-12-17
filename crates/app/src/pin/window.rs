@@ -13,6 +13,18 @@ thread_local! {
     static PIN_PENDING_RESTORE: RefCell<HashSet<u64>> = RefCell::new(HashSet::new());
 }
 
+struct RestoreGuard {
+    armed: bool,
+}
+
+impl Drop for RestoreGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            RESTORE_IN_FLIGHT.with(|flag| flag.set(false));
+        }
+    }
+}
+
 fn finish_restore_open() {
     let remaining = RESTORE_PENDING.with(|pending| {
         let next = pending.get().saturating_sub(1);
@@ -71,11 +83,13 @@ pub(crate) fn restore(cx: &mut App) {
     let plan_directory = directory.clone();
     let started = Instant::now();
     cx.spawn(async move |cx| {
+        let mut guard = RestoreGuard { armed: true };
         let plan = cx
             .background_executor()
             .spawn(async move { plan_restore(entries, &plan_directory) })
             .await;
         cx.update(|cx| apply_restore_plan(plan, &directory, started, cx));
+        guard.armed = false;
     })
     .detach();
 }
@@ -448,6 +462,9 @@ pub(super) fn open_pin_inner(
                 }
             }
         }
+        PIN_OPEN_TASKS.with(|tasks| {
+            tasks.borrow_mut().remove(&id);
+        });
     });
     PIN_OPEN_TASKS.with(|tasks| {
         tasks.borrow_mut().insert(id, task);
@@ -480,12 +497,40 @@ fn replace_image_inner(
             state.window,
             state.image_path.clone(),
             zoom,
-            state.bounds.origin,
+            state.display,
         ))
     });
-    let Some((entity, window_handle, image_path, zoom, origin)) = state else {
+    let Some((entity, window_handle, image_path, zoom, display_id)) = state else {
         return false;
     };
+    let Ok((window_bounds, scale)) =
+        window_handle.update(cx, |_, window, _| (window.bounds(), window.scale_factor()))
+    else {
+        return false;
+    };
+    let display = display_id
+        .and_then(|id| cx.displays().into_iter().find(|display| display.id() == id))
+        .map(|display| display.bounds())
+        .or_else(|| cx.primary_display().map(|display| display.bounds()));
+    let fit = pin_display::fit_zoom_limit(
+        frame.width(),
+        frame.height(),
+        display.map_or(0.0, |bounds| f32::from(bounds.size.width)),
+        display.map_or(0.0, |bounds| f32::from(bounds.size.height)),
+        scale,
+    );
+    let zoom = zoom.clamp(pin_display::pin_zoom_floor(fit, scale), fit);
+    let width = frame.width() as f32 * zoom;
+    let height = frame.height() as f32 * zoom;
+    let center_x = f32::from(window_bounds.origin.x) + f32::from(window_bounds.size.width) / 2.0;
+    let center_y = f32::from(window_bounds.origin.y) + f32::from(window_bounds.size.height) / 2.0;
+    let bounds = pin_display::clamp_bounds_to_display(
+        Bounds {
+            origin: point(px(center_x - width / 2.0), px(center_y - height / 2.0)),
+            size: size(px(width), px(height)),
+        },
+        display,
+    );
     let path = if let Some(path) = image_path {
         if !write_pin_image(&path, &frame) {
             return false;
@@ -494,23 +539,22 @@ fn replace_image_inner(
     } else {
         save_pin_image(id, &frame)
     };
-    let width = frame.width() as f32 * zoom;
-    let height = frame.height() as f32 * zoom;
+    let origin_x = f32::from(bounds.origin.x).round() as i32;
+    let origin_y = f32::from(bounds.origin.y).round() as i32;
     entity.update(cx, |view, cx| {
+        view.values.borrow_mut().zoom = zoom;
         view.replace_image(Arc::new(frame), hash, cx);
     });
     let _ = window_handle.update(cx, |_, window, _| {
         window.resize(size(px(width), px(height)));
+        let _ = platform_window::move_window_to(&*window, origin_x, origin_y);
     });
     PINS.with(|pins| {
         if let Some(state) = pins.borrow_mut().get_mut(&id) {
             state.kind = PinKind::Image;
             state.content_hash = Some(hash);
             state.image_path = path;
-            state.bounds = Bounds {
-                origin,
-                size: size(px(width), px(height)),
-            };
+            state.bounds = bounds;
             state.edit_state = edit_state;
         }
     });
@@ -642,6 +686,9 @@ pub(crate) fn refresh_recognition(cx: &mut App) {
     });
     for entity in entities {
         entity.update(cx, |view, cx| {
+            if view.ocr_deferred {
+                return;
+            }
             view.ocr = None;
             view.selection = None;
             view.selecting = false;
@@ -839,7 +886,15 @@ pub(super) fn save_manifest() {
         entries
     });
     entries.extend(DEFERRED_PINS.with(|pins| pins.borrow().clone()));
-    manifest::enforce_limit(&directory, &mut entries);
+    let protected: std::collections::HashSet<String> = PIN_PENDING_IMAGES.with(|images| {
+        images
+            .borrow()
+            .values()
+            .filter_map(|path| path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect()
+    });
+    manifest::enforce_limit(&directory, &mut entries, &protected);
     DEFERRED_PINS.with(|pins| {
         pins.borrow_mut()
             .retain(|entry| entries.iter().any(|kept| kept.id == entry.id));
