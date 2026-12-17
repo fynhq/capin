@@ -243,7 +243,7 @@ fn normalize_mixed_char(ch: char, previous: Option<char>, next: Option<char>) ->
     ch
 }
 
-#[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
+#[allow(dead_code)]
 pub(crate) fn merge_recognition_overlap(previous: &str, next: &str) -> String {
     let mut merged = String::with_capacity(previous.len() + next.len());
     merged.push_str(previous);
@@ -256,6 +256,7 @@ pub(crate) fn merge_recognition_overlap(previous: &str, next: &str) -> String {
     merged
 }
 
+#[allow(dead_code)]
 fn prefix_chars(text: &str, count: usize) -> &str {
     let byte = text
         .char_indices()
@@ -506,7 +507,7 @@ pub(crate) fn build_line(text: String, rect: PhysicalRect) -> OcrLine {
     OcrLine { text, rect, chars }
 }
 
-#[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
+#[allow(dead_code)]
 pub(crate) fn build_line_from_words(words: &[(String, PhysicalRect)]) -> Option<OcrLine> {
     let words: Vec<(&str, PhysicalRect)> = words
         .iter()
@@ -555,7 +556,7 @@ pub(crate) fn build_line_from_words(words: &[(String, PhysicalRect)]) -> Option<
     })
 }
 
-#[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
+#[allow(dead_code)]
 fn needs_space(previous: char, next: char) -> bool {
     if previous.is_ascii_digit() && next.is_ascii_digit() {
         return false;
@@ -573,7 +574,7 @@ fn needs_space(previous: char, next: char) -> bool {
     )
 }
 
-#[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
+#[allow(dead_code)]
 fn union_rect(a: PhysicalRect, b: PhysicalRect) -> PhysicalRect {
     let left = a.origin.x.min(b.origin.x);
     let top = a.origin.y.min(b.origin.y);
