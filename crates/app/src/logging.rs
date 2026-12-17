@@ -10,6 +10,7 @@ const KEEP_DAYS: i64 = 7;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Level {
+    Off,
     Error,
     Warn,
     Info,
@@ -19,6 +20,7 @@ pub enum Level {
 impl Level {
     fn label(self) -> &'static str {
         match self {
+            Self::Off => "OFF",
             Self::Error => "ERROR",
             Self::Warn => "WARN",
             Self::Info => "INFO",
@@ -35,10 +37,30 @@ impl Level {
         {
             "debug" | "trace" => Self::Debug,
             "warn" | "warning" => Self::Warn,
-            "error" | "off" => Self::Error,
+            "error" => Self::Error,
+            "off" | "none" => Self::Off,
             _ => Self::Info,
         }
     }
+}
+
+fn redact(message: &str) -> String {
+    let mut text = message.to_owned();
+    for key in ["USERPROFILE", "HOME"] {
+        let Ok(home) = std::env::var(key) else {
+            continue;
+        };
+        let home = home.trim_end_matches(['/', '\\']);
+        if home.len() <= 3 {
+            continue;
+        }
+        text = text.replace(home, "~");
+        let slashed = home.replace('\\', "/");
+        if slashed != home {
+            text = text.replace(&slashed, "~");
+        }
+    }
+    text
 }
 
 struct Logger {
@@ -98,6 +120,7 @@ pub fn write(level: Level, target: &str, message: &str) {
         roll_over(&mut logger, date);
     }
 
+    let message = redact(message);
     let line = format!(
         "{} {:<5} {}: {}\n",
         now.strftime("%Y-%m-%dT%H:%M:%S%.3f%:z"),
@@ -316,5 +339,21 @@ mod tests {
             assert!(!directory.join(format!("capin.{index}.log")).exists());
         }
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn redaction_replaces_the_home_prefix() {
+        let home = std::env::var("HOME")
+            .or_else(|_| std::env::var("USERPROFILE"))
+            .unwrap_or_default();
+        let home = home.trim_end_matches(['/', '\\']);
+        if home.len() > 3 {
+            let message = format!("saved to {home}/pins/pin-1.png");
+            let redacted = redact(&message);
+            assert!(!redacted.contains(home));
+            assert!(redacted.contains("~/pins/pin-1.png"));
+        } else {
+            assert_eq!(redact("plain"), "plain");
+        }
     }
 }

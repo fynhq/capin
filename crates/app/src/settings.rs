@@ -364,7 +364,7 @@ impl SettingsView {
         cx.on_release(|this, cx| {
             settings_actions::stop_shortcut_recording();
             let template = this.filename_input.read(cx).value().to_string();
-            settings_actions::save_filename_template(&template);
+            settings_actions::commit_filename_template(&template);
         })
         .detach();
         start_accent_watch(cx);

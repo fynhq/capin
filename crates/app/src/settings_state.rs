@@ -249,7 +249,6 @@ pub struct AppSettings {
 }
 
 impl AppSettings {
-    #[cfg(test)]
     pub fn annotation_color_for(&self, tool: AnnotationColorTool) -> u32 {
         if self.annotation_uniform_color {
             self.annotation_color

@@ -537,7 +537,7 @@ pub fn shortcut_conflict(
         ShortcutSlot::Capture => &settings.pin_hotkey,
         ShortcutSlot::Pin => &settings.capture_hotkey,
     };
-    (other == stored).then_some(SettingsNotice::ShortcutsDuplicate)
+    crate::hotkey::same_shortcut(other, stored).then_some(SettingsNotice::ShortcutsDuplicate)
 }
 
 pub fn record_shortcut(
@@ -624,15 +624,6 @@ pub enum FilenameTemplateCommit {
 
 pub fn normalize_filename_template(raw: &str) -> String {
     raw.trim().chars().take(120).collect()
-}
-
-pub fn save_filename_template(raw: &str) -> bool {
-    let template = normalize_filename_template(raw);
-    if template.is_empty() || template == settings_state::get().filename_template {
-        return false;
-    }
-    settings_state::update(|settings| settings.filename_template = template);
-    true
 }
 
 pub fn commit_filename_template(raw: &str) -> FilenameTemplateCommit {

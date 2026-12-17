@@ -411,6 +411,13 @@ mod imp {
         Some(HotKey::new(Some(mods), probe.key).into_string())
     }
 
+    pub fn same_shortcut(left: &str, right: &str) -> bool {
+        match (HotKey::from_str(left), HotKey::from_str(right)) {
+            (Ok(left), Ok(right)) => left.id() == right.id(),
+            _ => left == right,
+        }
+    }
+
     pub fn display_hotkey(value: &str) -> String {
         let Ok(hotkey) = HotKey::from_str(value) else {
             return value.to_owned();
@@ -477,9 +484,14 @@ mod imp {
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 pub use imp::{
-    display_hotkey, install, refresh, registration_error, set_recording_shortcuts,
+    display_hotkey, install, refresh, registration_error, same_shortcut, set_recording_shortcuts,
     set_settings_recording, shortcut_from_key,
 };
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+pub fn same_shortcut(left: &str, right: &str) -> bool {
+    left == right
+}
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn install(_cx: &mut gpui_kit::App) {}
