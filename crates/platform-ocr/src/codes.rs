@@ -100,6 +100,22 @@ fn decode_barcodes(gray: &image::GrayImage) -> Vec<OcrCode> {
 }
 
 fn scan_barcodes(gray: &image::GrayImage) -> Vec<OcrCode> {
+    let mut codes = scan_barcode_rows(gray);
+    let source_height = gray.height();
+    let rotated = image::imageops::rotate90(gray);
+    for mut code in scan_barcode_rows(&rotated) {
+        code.rect = unrotate90_rect(code.rect, source_height);
+        if !codes
+            .iter()
+            .any(|existing| rects_overlap(existing.rect, code.rect))
+        {
+            codes.push(code);
+        }
+    }
+    codes
+}
+
+fn scan_barcode_rows(gray: &image::GrayImage) -> Vec<OcrCode> {
     use rxing::oned::{MultiFormatOneDReader, OneDReader};
 
     let width = gray.width();
@@ -154,8 +170,12 @@ fn scan_barcodes(gray: &image::GrayImage) -> Vec<OcrCode> {
             let Ok((result, reversed)) = decoded else {
                 break;
             };
-            let (content, points) = barcode_hit(result, y, width, reversed);
-            let Some(rect) = barcode_rect(gray, &points) else {
+            let (content, span) = barcode_hit(result, width, reversed);
+            let Some((left, right)) = span else {
+                break;
+            };
+            let (left, right) = expand_barcode_span(&row, left, right, width);
+            let Some(rect) = barcode_rect(gray, left, right, y) else {
                 break;
             };
             let left = rect.origin.x.max(0) as u32;
@@ -239,26 +259,91 @@ fn rects_overlap(a: PhysicalRect, b: PhysicalRect) -> bool {
 
 fn barcode_hit(
     result: rxing::RXingResult,
-    row: u32,
     width: u32,
     reversed: bool,
-) -> (String, Vec<rxing::Point>) {
-    let points = result
-        .getPoints()
-        .iter()
-        .map(|point| {
-            let x = if reversed {
-                width as f32 - point.x - 1.0
-            } else {
-                point.x
-            };
-            rxing::Point {
-                x: x.clamp(0.0, width as f32 - 1.0),
-                y: row as f32,
+) -> (String, Option<(u32, u32)>) {
+    let mut left = f32::MAX;
+    let mut right = f32::MIN;
+    for point in result.getPoints() {
+        if !point.x.is_finite() {
+            continue;
+        }
+        let x = if reversed {
+            width as f32 - point.x - 1.0
+        } else {
+            point.x
+        };
+        let x = x.clamp(0.0, width as f32);
+        left = left.min(x);
+        right = right.max(x);
+    }
+    let text = result.getText().trim().to_owned();
+    if left == f32::MAX {
+        return (text, None);
+    }
+    let start = left.floor() as u32;
+    let end = (right.ceil() as u32).min(width);
+    let span = (start < width && end > start + 1).then_some((start, end));
+    (text, span)
+}
+
+fn expand_barcode_span(
+    row: &rxing::common::BitArray,
+    left: u32,
+    right: u32,
+    width: u32,
+) -> (u32, u32) {
+    if left >= right || right > width {
+        return (left, right);
+    }
+    let mut max_run = 1u32;
+    let mut run = 1u32;
+    let mut previous = row.get(left as usize);
+    for x in (left + 1)..right {
+        let current = row.get(x as usize);
+        if current == previous {
+            run += 1;
+            max_run = max_run.max(run);
+        } else {
+            previous = current;
+            run = 1;
+        }
+    }
+    let gap = (max_run + max_run / 2).max(max_run + 2);
+    let limit = gap.saturating_mul(4).max(16);
+    let left_floor = left.saturating_sub(limit);
+    let mut new_left = left;
+    let mut white = 0u32;
+    let mut x = left;
+    while x > left_floor {
+        x -= 1;
+        if row.get(x as usize) {
+            new_left = x;
+            white = 0;
+        } else {
+            white += 1;
+            if white >= gap {
+                break;
             }
-        })
-        .collect();
-    (result.getText().trim().to_owned(), points)
+        }
+    }
+    let right_ceil = right.saturating_add(limit).min(width);
+    let mut new_right = right;
+    let mut white = 0u32;
+    let mut x = right;
+    while x < right_ceil {
+        if row.get(x as usize) {
+            new_right = x + 1;
+            white = 0;
+        } else {
+            white += 1;
+            if white >= gap {
+                break;
+            }
+        }
+        x += 1;
+    }
+    (new_left, new_right)
 }
 
 fn scale_rect(
@@ -282,40 +367,33 @@ fn scale_rect(
     )
 }
 
-fn barcode_rect(gray: &image::GrayImage, points: &[rxing::Point]) -> Option<PhysicalRect> {
+fn unrotate90_rect(rect: PhysicalRect, source_height: u32) -> PhysicalRect {
+    PhysicalRect::new(
+        rect.origin.y,
+        (i64::from(source_height) - rect.right()) as i32,
+        rect.size.height,
+        rect.size.width,
+    )
+}
+
+fn barcode_rect(
+    gray: &image::GrayImage,
+    left: u32,
+    right: u32,
+    center: u32,
+) -> Option<PhysicalRect> {
     let width = gray.width();
     let height = gray.height();
-    if width == 0 || height == 0 {
+    if width == 0 || height == 0 || left >= right || right > width {
         return None;
     }
-    let mut left = f32::MAX;
-    let mut top = f32::MAX;
-    let mut right = f32::MIN;
-    let mut bottom = f32::MIN;
-    for point in points {
-        if !point.x.is_finite() || !point.y.is_finite() {
-            continue;
-        }
-        left = left.min(point.x);
-        top = top.min(point.y);
-        right = right.max(point.x);
-        bottom = bottom.max(point.y);
-    }
-    if left == f32::MAX || right - left < 1.0 {
-        return None;
-    }
-    let x_start = left.max(0.0).floor() as u32;
-    let x_end = (right.min(width as f32).ceil() as u32).min(width);
-    if x_end <= x_start + 1 {
-        return None;
-    }
-    let center = (((top + bottom) / 2.0).round() as u32).min(height - 1);
-    let (band_top, band_bottom) = horizontal_extent(gray, center, x_start, x_end)
-        .unwrap_or_else(|| fallback_extent(center, (x_end - x_start) as f32, height));
+    let center = center.min(height - 1);
+    let (band_top, band_bottom) = horizontal_extent(gray, center, left, right)
+        .unwrap_or_else(|| fallback_extent(center, (right - left) as f32, height));
     Some(PhysicalRect::new(
-        x_start as i32,
+        left as i32,
         band_top as i32,
-        x_end - x_start,
+        right - left,
         band_bottom - band_top + 1,
     ))
 }
@@ -507,6 +585,59 @@ mod tests {
         )
     }
 
+    fn rotate_frame(frame: &RgbaFrame) -> RgbaFrame {
+        let width = frame.width();
+        let height = frame.height();
+        let source = frame.packed_pixels();
+        let mut pixels = vec![0u8; (width * height * 4) as usize];
+        for y in 0..height {
+            for x in 0..width {
+                let from = ((y * width + x) * 4) as usize;
+                let to_x = height - 1 - y;
+                let to_y = x;
+                let to = ((to_y * height + to_x) * 4) as usize;
+                pixels[to..to + 4].copy_from_slice(&source[from..from + 4]);
+            }
+        }
+        frame_from_canvas(height, width, pixels)
+    }
+
+    fn rotated_matrix(matrix: &Matrix) -> Matrix {
+        let width = matrix.height;
+        let height = matrix.width;
+        let mut bits = vec![false; (width * height) as usize];
+        for y in 0..matrix.height {
+            for x in 0..matrix.width {
+                let to_x = matrix.height - 1 - y;
+                let to_y = x;
+                bits[(to_y * width + to_x) as usize] = matrix.bits[(y * matrix.width + x) as usize];
+            }
+        }
+        Matrix {
+            width,
+            height,
+            bits,
+        }
+    }
+
+    fn black_bounds(matrix: &Matrix) -> (u32, u32, u32, u32) {
+        let mut min_x = matrix.width;
+        let mut min_y = matrix.height;
+        let mut max_x = 0u32;
+        let mut max_y = 0u32;
+        for y in 0..matrix.height {
+            for x in 0..matrix.width {
+                if matrix.bits[(y * matrix.width + x) as usize] {
+                    min_x = min_x.min(x);
+                    min_y = min_y.min(y);
+                    max_x = max_x.max(x);
+                    max_y = max_y.max(y);
+                }
+            }
+        }
+        (min_x, min_y, max_x, max_y)
+    }
+
     #[test]
     fn blank_frame_has_no_codes() {
         assert!(decode_codes(&blank_frame()).is_empty());
@@ -541,6 +672,144 @@ mod tests {
         let codes = decode_codes(&frame);
         assert_eq!(codes.len(), 1);
         assert_eq!(codes[0].content, "CAPIN-123");
+    }
+
+    #[test]
+    fn hover_rect_covers_full_barcode_width() {
+        for (format, content) in [
+            (rxing::BarcodeFormat::CODE_128, "CAPIN-123"),
+            (rxing::BarcodeFormat::EAN_13, "5901234123457"),
+        ] {
+            let matrix = render_matrix(content, format, 480, 140);
+            let margin = 64u32;
+            let width = matrix.width + margin * 2;
+            let height = matrix.height + margin * 2;
+            let mut pixels = white_canvas(width, height);
+            paste(&mut pixels, width, margin, margin, &matrix, false);
+            let (min_x, _, max_x, _) = black_bounds(&matrix);
+            let frame = frame_from_canvas(width, height, pixels);
+            let codes = decode_codes(&frame);
+            assert_eq!(codes.len(), 1);
+            let rect = codes[0].rect;
+            let expected_left = (margin + min_x) as i32;
+            let expected_right = (margin + max_x + 1) as i64;
+            assert!(
+                rect.origin.x >= expected_left - 2 && rect.origin.x <= expected_left + 2,
+                "content {content} left {} expected {expected_left}",
+                rect.origin.x
+            );
+            assert!(
+                rect.right() >= expected_right - 2 && rect.right() <= expected_right + 2,
+                "content {content} right {} expected {expected_right}",
+                rect.right()
+            );
+        }
+    }
+
+    #[test]
+    fn vertical_barcode_decodes_with_mapped_bounds() {
+        let matrix = render_matrix("CAPIN-123", rxing::BarcodeFormat::CODE_128, 480, 140);
+        let margin = 64u32;
+        let width = matrix.width + margin * 2;
+        let height = matrix.height + margin * 2;
+        let mut pixels = white_canvas(width, height);
+        paste(&mut pixels, width, margin, margin, &matrix, false);
+        let frame = frame_from_canvas(width, height, pixels);
+        let (min_x, min_y, max_x, max_y) = black_bounds(&matrix);
+        let frame_width = i64::from(frame.width());
+        let frame_height = i64::from(frame.height());
+        let left = i64::from(margin) + i64::from(min_x);
+        let right = i64::from(margin) + i64::from(max_x) + 1;
+        let top = i64::from(margin) + i64::from(min_y);
+        let bottom = i64::from(margin) + i64::from(max_y) + 1;
+        for turns in [1u8, 3u8] {
+            let mut turned = rotate_frame(&frame);
+            for _ in 1..turns {
+                turned = rotate_frame(&turned);
+            }
+            let codes = decode_codes(&turned);
+            assert_eq!(codes.len(), 1, "turns {turns}");
+            assert_eq!(codes[0].content, "CAPIN-123");
+            let rect = codes[0].rect;
+            let (expected_left, expected_top, expected_right, expected_bottom) = if turns == 1 {
+                (frame_height - bottom, left, frame_height - top, right)
+            } else {
+                (top, frame_width - right, bottom, frame_width - left)
+            };
+            let actual_left = i64::from(rect.origin.x);
+            let actual_top = i64::from(rect.origin.y);
+            assert!(
+                (actual_left - expected_left).abs() <= 4,
+                "turns {turns} left {actual_left} expected {expected_left}"
+            );
+            assert!(
+                (actual_top - expected_top).abs() <= 4,
+                "turns {turns} top {actual_top} expected {expected_top}"
+            );
+            assert!(
+                (rect.right() - expected_right).abs() <= 4,
+                "turns {turns} right {} expected {expected_right}",
+                rect.right()
+            );
+            assert!(
+                (rect.bottom() - expected_bottom).abs() <= 4,
+                "turns {turns} bottom {} expected {expected_bottom}",
+                rect.bottom()
+            );
+        }
+    }
+
+    #[test]
+    fn horizontal_and_vertical_barcodes_are_all_decoded() {
+        let horizontal = render_matrix("HORIZONTAL-1", rxing::BarcodeFormat::CODE_128, 480, 140);
+        let vertical = rotated_matrix(&render_matrix(
+            "VERTICAL-2",
+            rxing::BarcodeFormat::CODE_128,
+            480,
+            140,
+        ));
+        let margin = 64u32;
+        let gap = 64u32;
+        let vertical_left = margin + horizontal.width + gap;
+        let width = vertical_left + vertical.width + margin;
+        let height = margin + horizontal.height.max(vertical.height) + margin;
+        let mut pixels = white_canvas(width, height);
+        paste(&mut pixels, width, margin, margin, &horizontal, false);
+        paste(&mut pixels, width, vertical_left, margin, &vertical, false);
+        let (min_x, min_y, max_x, max_y) = black_bounds(&vertical);
+        let frame = frame_from_canvas(width, height, pixels);
+        let codes = decode_codes(&frame);
+        assert_eq!(codes.len(), 2);
+        assert!(codes.iter().any(|code| code.content == "HORIZONTAL-1"));
+        let vertical_code = codes
+            .iter()
+            .find(|code| code.content == "VERTICAL-2")
+            .expect("vertical barcode");
+        let rect = vertical_code.rect;
+        let expected_left = (vertical_left + min_x) as i32;
+        let expected_right = (vertical_left + max_x + 1) as i64;
+        let expected_top = (margin + min_y) as i32;
+        let expected_bottom = (margin + max_y + 1) as i64;
+        assert!(
+            rect.origin.x >= expected_left - 2 && rect.origin.x <= expected_left + 2,
+            "left {} expected {expected_left}",
+            rect.origin.x
+        );
+        assert!(
+            rect.right() >= expected_right - 2 && rect.right() <= expected_right + 2,
+            "right {} expected {expected_right}",
+            rect.right()
+        );
+        assert!(
+            rect.origin.y >= expected_top - 2 && rect.origin.y <= expected_top + 2,
+            "top {} expected {expected_top}",
+            rect.origin.y
+        );
+        assert!(
+            rect.bottom() >= expected_bottom - 2 && rect.bottom() <= expected_bottom + 2,
+            "bottom {} expected {expected_bottom}",
+            rect.bottom()
+        );
     }
 
     #[test]
