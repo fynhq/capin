@@ -25,6 +25,7 @@ thread_local! {
     static RECORD_BAR: std::cell::RefCell<Option<WeakEntity<RecordBar>>> =
         const { std::cell::RefCell::new(None) };
     static RECORD_WINDOW: std::cell::Cell<Option<AnyWindowHandle>> = const { std::cell::Cell::new(None) };
+    static RECORD_OPENING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -50,7 +51,7 @@ fn active_bar() -> Option<Entity<RecordBar>> {
 }
 
 pub(crate) fn has_active() -> bool {
-    active_bar().is_some()
+    active_bar().is_some() || RECORD_OPENING.with(std::cell::Cell::get)
 }
 
 pub(crate) fn owns_window(handle: &AnyWindowHandle) -> bool {
@@ -91,7 +92,9 @@ pub fn start(target: CaptureTarget, cx: &mut App) -> bool {
         return false;
     }
     log_info!("record", "recording requested for {:?}", target);
-    crate::record_sidecar::prune_orphans();
+    cx.background_executor()
+        .spawn(async { crate::record_sidecar::prune_orphans() })
+        .detach();
     let settings = settings_state::get();
     let (width, height) = platform_record::target_dimensions(target)
         .map(|size| (size.width, size.height))
@@ -129,6 +132,7 @@ pub fn start(target: CaptureTarget, cx: &mut App) -> bool {
         crate::display::window_bounds_on_monitor(monitor, desktop_bounds)
     });
     let display_id = monitor_id.map(|id| DisplayId::new(id.raw()));
+    RECORD_OPENING.with(|opening| opening.set(true));
 
     let task = crate::control_bar::open(
         "capin-record",
@@ -157,6 +161,7 @@ pub fn start(target: CaptureTarget, cx: &mut App) -> bool {
     cx.spawn(async move |cx| match task.await {
         Ok(entity) => {
             cx.update(|cx| {
+                RECORD_OPENING.with(|opening| opening.set(false));
                 RECORD_WINDOW.with(|window| window.set(Some(entity.read(cx).window_handle)));
                 RECORD_BAR.with(|slot| *slot.borrow_mut() = Some(entity.downgrade()));
             });
@@ -164,6 +169,7 @@ pub fn start(target: CaptureTarget, cx: &mut App) -> bool {
         Err(error) => {
             let _ = std::fs::remove_file(&cleanup_path);
             cx.update(|cx| {
+                RECORD_OPENING.with(|opening| opening.set(false));
                 crate::hotkey::set_recording_shortcuts(false);
                 crate::region_outline::close(cx);
             });
@@ -273,7 +279,7 @@ impl RecordBar {
                             this.completed = true;
                             this.stopping = false;
                             this.apply_final_status();
-                            this.finalize_sidecar();
+                            this.finalize_sidecar(cx);
                             if this.output_saved() {
                                 this.schedule_auto_close(cx);
                             }
@@ -359,27 +365,41 @@ impl RecordBar {
             .is_some_and(|recorder| recorder.error().is_none())
     }
 
-    fn finalize_sidecar(&mut self) {
-        let Some(track) = self.cursor_track.take() else {
-            return;
-        };
+    fn take_sidecar_job(&mut self) -> Option<(PathBuf, RecordConfig, CursorTrack, Duration, u64)> {
+        let track = self.cursor_track.take()?;
         if !self.output_saved() {
-            return;
+            return None;
         }
         let duration = self
             .recorder
             .as_ref()
             .map_or(Duration::ZERO, Recorder::elapsed_active);
-        let track = track
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        crate::record_sidecar::write(
-            &self.output,
-            &self.config,
-            &track,
+        let track = std::mem::take(
+            &mut *track
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        );
+        Some((
+            self.output.clone(),
+            self.config.clone(),
+            track,
             duration,
             self.created_at_ms,
-        );
+        ))
+    }
+
+    fn finalize_sidecar(&mut self, cx: &mut Context<Self>) {
+        let Some((output, config, track, duration, created_at_ms)) = self.take_sidecar_job() else {
+            return;
+        };
+        cx.spawn(async move |_, cx| {
+            cx.background_executor()
+                .spawn(async move {
+                    crate::record_sidecar::write(&output, &config, &track, duration, created_at_ms);
+                })
+                .await;
+        })
+        .detach();
     }
 
     fn schedule_auto_close(&mut self, cx: &mut Context<Self>) {
@@ -467,8 +487,10 @@ impl RecordBar {
             .recorder
             .as_mut()
             .is_some_and(|recorder| recorder.stop_and_wait(timeout));
-        if finished {
-            self.finalize_sidecar();
+        if finished
+            && let Some((output, config, track, duration, created_at_ms)) = self.take_sidecar_job()
+        {
+            crate::record_sidecar::write(&output, &config, &track, duration, created_at_ms);
         }
         finished
     }

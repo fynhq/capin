@@ -18,6 +18,7 @@ thread_local! {
 
 struct OpenHints {
     handle: AnyWindowHandle,
+    owner: WeakEntity<OverlayView>,
     owner_handle: AnyWindowHandle,
     owner_focus: FocusHandle,
 }
@@ -74,7 +75,7 @@ pub(super) fn show(
     if !open {
         return;
     }
-    close(cx);
+    dismiss_previous(cx);
     let rows = rows();
     let width =
         hints_panel_width(&rows).min((f32::from(overlay_bounds.size.width) - 16.0).max(120.0));
@@ -96,6 +97,7 @@ pub(super) fn show(
         crate::aux_window::transient_background(),
     );
     let view_focus = owner_focus.clone();
+    let owner_for_open = owner.clone();
     let task = crate::aux_window::open_window_with(
         cx,
         "overlay",
@@ -121,6 +123,7 @@ pub(super) fn show(
             OPEN_HINTS.with(|slot| {
                 *slot.borrow_mut() = Some(OpenHints {
                     handle,
+                    owner: owner_for_open,
                     owner_handle,
                     owner_focus,
                 });
@@ -130,7 +133,7 @@ pub(super) fn show(
     OPEN_HINTS_TASK.with(|slot| *slot.borrow_mut() = Some(task));
 }
 
-pub(super) fn close(cx: &mut App) {
+fn close_open(cx: &mut App, refocus: bool) {
     OPEN_HINTS_TASK.with(|slot| {
         slot.borrow_mut().take();
     });
@@ -139,14 +142,28 @@ pub(super) fn close(cx: &mut App) {
     };
     let OpenHints {
         handle,
+        owner,
         owner_handle,
         owner_focus,
     } = state;
     let _ = handle.update(cx, |_, window, _| window.remove_window());
-    let _ = owner_handle.update(cx, |_, window, cx| {
-        window.activate_window();
-        window.focus(&owner_focus, cx);
-    });
+    owner
+        .update(cx, |view, cx| view.hints_window_closed(cx))
+        .ok();
+    if refocus {
+        let _ = owner_handle.update(cx, |_, window, cx| {
+            window.activate_window();
+            window.focus(&owner_focus, cx);
+        });
+    }
+}
+
+fn dismiss_previous(cx: &mut App) {
+    close_open(cx, false);
+}
+
+pub(super) fn close(cx: &mut App) {
+    close_open(cx, true);
 }
 
 fn forget() {

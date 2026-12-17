@@ -196,7 +196,7 @@ impl OverlayView {
         cx.notify();
     }
 
-    pub(super) fn next_edit_field(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn next_edit_field(&mut self, direction: f32, cx: &mut Context<Self>) {
         let Some(selected) = self.selected.clone() else {
             return;
         };
@@ -204,7 +204,12 @@ impl OverlayView {
             return;
         };
         self.commit_edit(cx);
-        self.start_edit(edit.field.next(), cx);
+        let field = if direction < 0.0 {
+            edit.field.previous()
+        } else {
+            edit.field.next()
+        };
+        self.start_edit(field, cx);
     }
 
     pub(super) fn cycle_ratio(&mut self, cx: &mut Context<Self>) {

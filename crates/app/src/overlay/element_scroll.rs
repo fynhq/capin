@@ -39,7 +39,7 @@ impl OverlayView {
     fn adjust_tab_target(&mut self, direction: f32, cx: &mut Context<Self>) {
         if let Some(selected) = self.selected.as_ref() {
             if selected.edit.is_some() {
-                self.next_edit_field(cx);
+                self.next_edit_field(direction, cx);
             }
             return;
         }

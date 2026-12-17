@@ -315,9 +315,7 @@ impl OverlayView {
                     cx.notify();
                     return;
                 }
-                if !command {
-                    return;
-                }
+                return;
             }
             if key == "escape" {
                 if selected.hints_open || selected.effects_open {

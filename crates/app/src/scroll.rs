@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use core_capture::CaptureTarget;
 use core_stitch::{AppendReport, PreviewAnchor, StitchConfig, StitchError, Stitcher};
-use core_types::{CaptureRegion, PhysicalRect, RgbaFrame};
+use core_types::{CaptureRegion, MonitorId, PhysicalRect, RgbaFrame};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use platform_capture::platform_backend;
@@ -68,6 +68,9 @@ pub fn open_session(region: CaptureRegion, first_frame: Arc<RgbaFrame>, cx: &mut
     });
     let display_id = Some(DisplayId::new(region.monitor.raw()));
     let preview_area = preview_bounds(region, monitor.as_ref());
+    let preview_area = monitor.as_ref().map_or(preview_area, |monitor| {
+        crate::display::window_bounds_on_monitor(monitor, preview_area)
+    });
     cx.spawn(async move |cx| {
         let preview = cx
             .update(|cx| {
@@ -378,6 +381,7 @@ struct ScrollView {
     last_append: Option<Instant>,
     worker_failed: bool,
     finishing: bool,
+    finish_sent: bool,
 }
 
 impl ScrollView {
@@ -413,6 +417,7 @@ impl ScrollView {
             last_append: None,
             worker_failed: false,
             finishing: false,
+            finish_sent: false,
         };
         cx.on_release(|_, cx| crate::region_outline::close(cx))
             .detach();
@@ -486,6 +491,7 @@ impl ScrollView {
             Err(error) => {
                 self.missed_frames += 1;
                 self.status = format!("{}{}", t(self.language, "scroll.failed"), error);
+                cx.notify();
             }
         }
         self.apply_worker_events(cx);
@@ -545,6 +551,35 @@ impl ScrollView {
         }
     }
 
+    fn deliver_finished(
+        &mut self,
+        handles: Vec<AnyWindowHandle>,
+        monitor: MonitorId,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.cancelled {
+            return false;
+        }
+        let Some(frame) = self.finished_frame.take() else {
+            return false;
+        };
+        let missed_frames = self.missed_frames;
+        cx.defer(move |cx| {
+            crate::windows::close_capture_auxiliary(cx, handles);
+            let task = crate::editor::open_long_capture_inline(frame, monitor, missed_frames, cx);
+            cx.spawn(async move |_cx| {
+                if let Err(error) = task.await {
+                    log_error!(
+                        "scroll",
+                        "failed to open the in-place long-capture editor: {error}"
+                    );
+                }
+            })
+            .detach();
+        });
+        true
+    }
+
     fn finish(&mut self, cx: &mut Context<Self>) {
         if self.finishing {
             return;
@@ -555,6 +590,7 @@ impl ScrollView {
         let region = self.region;
         let handles = cx.windows();
         let monitor = self.region.monitor;
+        let already_sent = std::mem::replace(&mut self.finish_sent, true);
         cx.spawn(async move |this, cx| {
             if was_running {
                 let captured = cx
@@ -568,7 +604,9 @@ impl ScrollView {
                     .await;
                 let _ = this.update(cx, |this, cx| this.apply_capture(captured, cx));
             }
-            let _ = this.update(cx, |this, _| this.worker.finish());
+            if !already_sent {
+                let _ = this.update(cx, |this, _| this.worker.finish());
+            }
             let started = Instant::now();
             let mut slow = false;
             loop {
@@ -600,39 +638,52 @@ impl ScrollView {
                     .timer(Duration::from_millis(50))
                     .await;
             }
+            let late_handles = handles.clone();
             let _ = this.update(cx, |this, cx| {
                 if this.cancelled {
                     return;
                 }
-                let missed_frames = this.missed_frames;
-                if let Some(frame) = this.finished_frame.take() {
-                    cx.defer(move |cx| {
-                        crate::windows::close_capture_auxiliary(cx, handles);
-                        let task = crate::editor::open_long_capture_inline(
-                            frame,
-                            monitor,
-                            missed_frames,
-                            cx,
-                        );
-                        cx.spawn(async move |_cx| {
-                            if let Err(error) = task.await {
-                                log_error!(
-                                    "scroll",
-                                    "failed to open the in-place long-capture editor: {error}"
-                                );
-                            }
-                        })
-                        .detach();
-                    });
-                } else {
-                    this.finishing = false;
-                    if this.worker_failed {
-                        cx.notify();
-                    } else {
-                        this.status = t(this.language, "scroll.finish_timeout").to_owned();
-                        cx.notify();
-                    }
+                if this.deliver_finished(handles, monitor, cx) {
+                    return;
                 }
+                this.finishing = false;
+                if this.worker_failed {
+                    cx.notify();
+                    return;
+                }
+                this.status = t(this.language, "scroll.finish_timeout").to_owned();
+                cx.notify();
+                cx.spawn(async move |this, cx| {
+                    loop {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(200))
+                            .await;
+                        let state = this
+                            .update(cx, |this, cx| {
+                                this.apply_worker_events(cx);
+                                if this.finished_frame.is_some() {
+                                    Some(true)
+                                } else if this.worker_failed || this.cancelled {
+                                    Some(false)
+                                } else {
+                                    None
+                                }
+                            })
+                            .unwrap_or(Some(false));
+                        match state {
+                            Some(true) => {
+                                let handles = late_handles.clone();
+                                let _ = this.update(cx, |this, cx| {
+                                    this.deliver_finished(handles, monitor, cx);
+                                });
+                                break;
+                            }
+                            Some(false) => break,
+                            None => {}
+                        }
+                    }
+                })
+                .detach();
             });
         })
         .detach();

@@ -286,6 +286,15 @@ impl InfoField {
             Self::Height => Self::X,
         }
     }
+
+    fn previous(self) -> Self {
+        match self {
+            Self::X => Self::Height,
+            Self::Y => Self::X,
+            Self::Width => Self::Y,
+            Self::Height => Self::Width,
+        }
+    }
 }
 
 impl AspectPreset {
@@ -630,6 +639,7 @@ struct OverlayView {
     last_refresh: Option<Instant>,
     refresh_in_flight: bool,
     export_in_flight: bool,
+    released: bool,
     notice: Option<String>,
     notice_serial: u64,
     notice_leaving: bool,
@@ -690,6 +700,7 @@ impl OverlayView {
             last_refresh: None,
             refresh_in_flight: false,
             export_in_flight: false,
+            released: false,
             notice: None,
             notice_serial: 0,
             notice_leaving: false,
@@ -854,6 +865,7 @@ impl OverlayView {
     }
 
     fn release_capture_resources(&mut self, cx: &mut Context<Self>) {
+        self.released = true;
         #[cfg(target_os = "windows")]
         {
             if let Some(stream) = self.monitor_stream.take() {

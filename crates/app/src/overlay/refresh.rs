@@ -20,6 +20,12 @@ impl OverlayView {
 
     pub(super) fn refresh_frame(&mut self, cx: &mut Context<Self>) {
         if self.refresh_in_flight
+            || self.released
+            || self.session.has_drag()
+            || self
+                .selected
+                .as_ref()
+                .is_some_and(|selected| selected.drag.is_some())
             || self
                 .last_refresh
                 .is_some_and(|last| last.elapsed() < Duration::from_millis(200))
@@ -46,63 +52,10 @@ impl OverlayView {
             );
             let _ = this.update(cx, |this, cx| {
                 this.refresh_in_flight = false;
-                this.apply_refreshed_frame(monitor, monitor_bounds, captured, cx);
+                apply_refreshed_frame(this, monitor, monitor_bounds, captured, cx);
             });
         })
         .detach();
-    }
-
-    fn apply_refreshed_frame(
-        &mut self,
-        monitor: MonitorId,
-        monitor_bounds: PhysicalRect,
-        captured: Result<RgbaFrame, String>,
-        cx: &mut Context<Self>,
-    ) {
-        let frame = match captured {
-            Ok(frame) if super::capture::frame_matches_monitor(&frame, monitor_bounds) => frame,
-            Ok(frame) => {
-                log_warn!(
-                    "overlay",
-                    "refreshed frame {}x{} does not match {:?}",
-                    frame.width(),
-                    frame.height(),
-                    monitor_bounds
-                );
-                self.show_refresh_failed(cx);
-                return;
-            }
-            Err(error) => {
-                log_warn!("overlay", "refresh failed: {error}");
-                self.show_refresh_failed(cx);
-                return;
-            }
-        };
-        self.image_size = PhysicalSize::new(frame.width(), frame.height());
-        let image = image_util::render_image(frame);
-        let old_image = std::mem::replace(&mut self.image, image);
-        cx.drop_image(old_image, None);
-        if let Some(magnifier) = self.magnifier.take() {
-            cx.drop_image(magnifier.image, None);
-        }
-        self.element_probe.reset();
-        self.screen_targeting = false;
-        let mut excluded = live_overlay_window_ids_excluding(cx, Some(cx.entity().entity_id()));
-        if let Some(id) = self.native_id {
-            excluded.push(WindowId::from_raw(id));
-        }
-        let mut backend: Box<dyn CaptureBackend> = platform_backend();
-        if let Ok(windows) = backend.windows_excluding(&excluded) {
-            self.session = SelectionSession::with_scale(
-                monitor,
-                monitor_bounds,
-                windows,
-                self.effective_scale(),
-            );
-            self.session.set_window_targeting(true);
-            self.session.set_aspect_ratio(self.aspect.ratio());
-        }
-        cx.notify();
     }
 
     fn show_refresh_failed(&mut self, cx: &mut Context<Self>) {
@@ -121,6 +74,58 @@ impl OverlayView {
             true
         });
     }
+}
+
+fn apply_refreshed_frame(
+    view: &mut OverlayView,
+    monitor: MonitorId,
+    monitor_bounds: PhysicalRect,
+    captured: Result<RgbaFrame, String>,
+    cx: &mut Context<OverlayView>,
+) {
+    if view.released || view.editor.is_some() {
+        return;
+    }
+    let frame = match captured {
+        Ok(frame) if super::capture::frame_matches_monitor(&frame, monitor_bounds) => frame,
+        Ok(frame) => {
+            log_warn!(
+                "overlay",
+                "refreshed frame {}x{} does not match {:?}",
+                frame.width(),
+                frame.height(),
+                monitor_bounds
+            );
+            view.show_refresh_failed(cx);
+            return;
+        }
+        Err(error) => {
+            log_warn!("overlay", "refresh failed: {error}");
+            view.show_refresh_failed(cx);
+            return;
+        }
+    };
+    view.image_size = PhysicalSize::new(frame.width(), frame.height());
+    let image = image_util::render_image(frame);
+    let old_image = std::mem::replace(&mut view.image, image);
+    cx.drop_image(old_image, None);
+    if let Some(magnifier) = view.magnifier.take() {
+        cx.drop_image(magnifier.image, None);
+    }
+    view.element_probe.reset();
+    view.screen_targeting = false;
+    let mut excluded = live_overlay_window_ids_excluding(cx, Some(cx.entity().entity_id()));
+    if let Some(id) = view.native_id {
+        excluded.push(WindowId::from_raw(id));
+    }
+    let mut backend: Box<dyn CaptureBackend> = platform_backend();
+    if let Ok(windows) = backend.windows_excluding(&excluded) {
+        view.session =
+            SelectionSession::with_scale(monitor, monitor_bounds, windows, view.effective_scale());
+        view.session.set_window_targeting(true);
+        view.session.set_aspect_ratio(view.aspect.ratio());
+    }
+    cx.notify();
 }
 
 fn capture_monitor_frame(
