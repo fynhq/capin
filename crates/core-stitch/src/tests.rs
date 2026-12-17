@@ -540,7 +540,7 @@ fn thumbnail_keeps_the_aspect_ratio() {
 fn capacity_never_exceeds_the_byte_budget() {
     let width = 32u32;
     let row_bytes = width as usize * 4;
-    let max_bytes = (row_bytes + 32) * 500 + 512 * 32 + 256 * row_bytes;
+    let max_bytes = (row_bytes + 32) * 500 + (512 + 120) * 32 + 256 * row_bytes;
     let mut stitches = Stitcher::new(
         width,
         StitchConfig {
@@ -559,5 +559,31 @@ fn capacity_never_exceeds_the_byte_budget() {
             stitches.pixels.capacity()
         );
     }
+    assert!(stitches.finish().is_ok());
+}
+
+#[test]
+fn chrome_band_at_the_cap_is_trimmed() {
+    let original = patterned_frame(48, 640, 71);
+    let band = 256;
+    let mut stitches = stitcher(48);
+    stitches
+        .push(&with_header(&slice_rows(&original, 0, 320), band))
+        .unwrap();
+    let report = stitches
+        .push(&with_header(&slice_rows(&original, 200, 520), band))
+        .unwrap();
+    assert_eq!(report.trimmed_top_rows, 256);
+    assert!(stitches.finish().is_ok());
+
+    let mut stitches = stitcher(48);
+    stitches
+        .push(&with_footer(&slice_rows(&original, 0, 320), band))
+        .unwrap();
+    let report = stitches
+        .push(&with_footer(&slice_rows(&original, 200, 520), band))
+        .unwrap();
+    assert_eq!(report.trimmed_bottom_rows, 256);
+    assert_eq!(report.trimmed_top_rows, 0);
     assert!(stitches.finish().is_ok());
 }

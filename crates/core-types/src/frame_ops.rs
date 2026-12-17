@@ -24,6 +24,9 @@ impl RgbaFrame {
         let bounds = PhysicalRect::new(0, 0, frame_width, frame_height);
         let overlap = bounds.intersection(rect)?;
         if overlap == bounds {
+            if stride != frame_width as usize * 4 {
+                return self.cropped(overlap);
+            }
             return Some(self);
         }
         if stride != frame_width as usize * 4 {
@@ -155,8 +158,15 @@ mod tests {
         )
         .unwrap();
         let expected = frame.cropped(PhysicalRect::new(1, 0, 1, 2)).unwrap();
-        let cropped = frame.into_cropped(PhysicalRect::new(1, 0, 1, 2)).unwrap();
+        let cropped = frame
+            .clone()
+            .into_cropped(PhysicalRect::new(1, 0, 1, 2))
+            .unwrap();
         assert_eq!(cropped, expected);
+        let full = frame.cropped(PhysicalRect::new(0, 0, 2, 2)).unwrap();
+        let packed = frame.into_cropped(PhysicalRect::new(0, 0, 2, 2)).unwrap();
+        assert_eq!(packed, full);
+        assert_eq!(packed.stride(), 8);
     }
 
     #[test]

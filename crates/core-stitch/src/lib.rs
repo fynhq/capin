@@ -1,4 +1,4 @@
-use core_types::{FrameError, RgbaFrame};
+use core_types::{BYTES_PER_PIXEL, FrameError, RgbaFrame};
 use thiserror::Error;
 
 mod align;
@@ -6,7 +6,6 @@ mod preview;
 
 pub use preview::PreviewAnchor;
 
-const BYTES_PER_PIXEL: usize = 4;
 const COARSE_ROWS: usize = 16;
 const REFINE_RADIUS: u32 = 4;
 const AMBIGUITY_MARGIN: f64 = 0.5;
@@ -296,7 +295,6 @@ impl Stitcher {
                 return Ok(self.report(content_height, top_inset, footer_rows, 0, 0));
             }
             self.last_placement = None;
-            self.remember_bands(&new, frame.height());
             return Err(StitchError::NoOverlap);
         };
         self.last_direction = Some(endpoint.direction);
@@ -315,7 +313,6 @@ impl Stitcher {
         let room = self.height_limit().saturating_sub(self.height);
         if room < added {
             self.last_placement = None;
-            self.remember_bands(&new, frame.height());
             return Err(self.limit_error());
         }
         self.reserve_rows(added as usize)?;
@@ -474,8 +471,12 @@ impl Stitcher {
         }
         let row_bytes = (self.width as usize).saturating_mul(4).max(1);
         let samples = self.samples as usize;
-        let overhead = 512 * samples;
-        let footer_reserve = 256 * row_bytes;
+        let band_rows = (self.config.max_top_inset_rows as usize)
+            .saturating_add(self.config.max_bottom_inset_rows as usize);
+        let overhead = band_rows
+            .saturating_add(self.previous_frame_rows as usize)
+            .saturating_mul(samples);
+        let footer_reserve = self.config.max_bottom_inset_rows as usize * row_bytes;
         let rows_by_bytes = self
             .config
             .max_bytes
@@ -575,6 +576,18 @@ impl Stitcher {
         self.previous_bottom_rows = bottom_rows;
     }
 
+    fn row_differs_from_previous(&self, rows: &RowSet, row: u32, height: u32) -> bool {
+        if row >= height || row >= self.previous_frame_rows {
+            return false;
+        }
+        let samples = self.samples as usize;
+        let offset = row as usize * samples;
+        signature_mean(
+            &rows.signatures[offset..offset + samples],
+            &self.previous_frame[offset..offset + samples],
+        ) > f64::from(self.config.static_tolerance)
+    }
+
     fn detect_static_top(&self, rows: &RowSet, height: u32) -> u32 {
         if self.frames == 0 || self.previous_top_rows == 0 {
             return 0;
@@ -598,8 +611,11 @@ impl Stitcher {
             }
             matched += 1;
         }
-        if matched == max_rows
-            || matched < self.config.min_static_rows
+        let capped_match = matched == max_rows
+            && max_rows == self.config.max_top_inset_rows
+            && self.row_differs_from_previous(rows, max_rows, height);
+        if matched < self.config.min_static_rows
+            || (matched == max_rows && !capped_match)
             || !self.band_is_chrome(rows, 0, matched, matched, height)
         {
             0
@@ -652,8 +668,12 @@ impl Stitcher {
             }
             matched = distance;
         }
-        if matched == max_rows
-            || matched < self.config.min_static_rows
+        let capped_match = matched == max_rows
+            && max_rows == self.config.max_bottom_inset_rows
+            && height > max_rows
+            && self.row_differs_from_previous(rows, height - max_rows - 1, height);
+        if matched < self.config.min_static_rows
+            || (matched == max_rows && !capped_match)
             || !self.band_is_chrome(rows, height - matched, height, 0, height - matched)
         {
             0

@@ -31,10 +31,6 @@ pub struct CursorTrack {
 
 impl CursorTrack {
     pub fn push(&mut self, mut sample: CursorSample) {
-        if self.samples.len() >= MAX_CURSOR_SAMPLES {
-            self.truncated = true;
-            return;
-        }
         if !sample.x.is_finite() || !sample.y.is_finite() {
             sample.x = 0.0;
             sample.y = 0.0;
@@ -43,6 +39,10 @@ impl CursorTrack {
         if let Some(last) = self.samples.last()
             && sample.pts_ms <= last.pts_ms
         {
+            return;
+        }
+        if self.samples.len() >= MAX_CURSOR_SAMPLES {
+            self.truncated = true;
             return;
         }
         self.samples.push(sample);
@@ -272,17 +272,14 @@ fn normalized_video(video: &Path) -> PathBuf {
 }
 
 fn session_key(video: &Path) -> String {
-    let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    for &byte in video.to_string_lossy().as_bytes() {
-        let byte = if cfg!(windows) {
-            byte.to_ascii_lowercase()
-        } else {
-            byte
-        };
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    format!("{hash:016x}")
+    let text = video.to_string_lossy();
+    let key = if cfg!(any(target_os = "windows", target_os = "macos")) {
+        let lowered: Vec<u8> = text.bytes().map(|byte| byte.to_ascii_lowercase()).collect();
+        core_types::fnv1a64(&lowered)
+    } else {
+        core_types::fnv1a64(text.as_bytes())
+    };
+    format!("{key:016x}")
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), std::io::Error> {
