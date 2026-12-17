@@ -90,22 +90,24 @@ impl CursorSpace {
             } => {
                 let scale_x = width as f32 / source_width.max(1) as f32;
                 let scale_y = height as f32 / source_height.max(1) as f32;
-                Some((
-                    (cursor_x - origin_x) as f32 * scale_x,
-                    (cursor_y - origin_y) as f32 * scale_y,
-                ))
+                let x = (cursor_x - origin_x) as f32 * scale_x;
+                let y = (cursor_y - origin_y) as f32 * scale_y;
+                in_frame(width, height, x, y)
             }
             Self::Window { hwnd, .. } => {
                 let (left, top, source_width, source_height) = window_rect(hwnd)?;
                 let scale_x = width as f32 / source_width.max(1) as f32;
                 let scale_y = height as f32 / source_height.max(1) as f32;
-                Some((
-                    (cursor_x - left) as f32 * scale_x,
-                    (cursor_y - top) as f32 * scale_y,
-                ))
+                let x = (cursor_x - left) as f32 * scale_x;
+                let y = (cursor_y - top) as f32 * scale_y;
+                in_frame(width, height, x, y)
             }
         }
     }
+}
+
+fn in_frame(width: u32, height: u32, x: f32, y: f32) -> Option<(f32, f32)> {
+    (x >= 0.0 && y >= 0.0 && x < width as f32 && y < height as f32).then_some((x, y))
 }
 
 #[derive(Clone, Copy)]
@@ -168,30 +170,25 @@ pub(crate) fn start(
         return Err("empty recording region".to_owned());
     }
 
-    let monitors = config
-        .cursor_highlight
-        .map(|_| platform_backend().monitors().unwrap_or_default())
-        .unwrap_or_default();
-    let windows =
-        if config.cursor_highlight.is_some() && matches!(config.target, CaptureTarget::Window(_)) {
-            platform_backend().windows().unwrap_or_default()
-        } else {
-            Vec::new()
-        };
+    let monitors = platform_backend().monitors().unwrap_or_default();
+    let windows = if matches!(config.target, CaptureTarget::Window(_)) {
+        platform_backend().windows().unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     match config.target {
         CaptureTarget::Region(region) => {
             let monitor = find_monitor(region.monitor.raw())?;
-            let monitor_info = monitors.iter().find(|info| info.id == region.monitor);
+            let monitor_info = monitors
+                .iter()
+                .find(|info| info.id == region.monitor)
+                .ok_or_else(|| "the monitor to record no longer exists".to_owned())?;
             let cursor_space = CursorSpace::Screen {
-                origin_x: monitor_info.map_or(region.rect.origin.x, |info| {
-                    info.bounds.origin.x + region.rect.origin.x
-                }),
-                origin_y: monitor_info.map_or(region.rect.origin.y, |info| {
-                    info.bounds.origin.y + region.rect.origin.y
-                }),
+                origin_x: monitor_info.bounds.origin.x + region.rect.origin.x,
+                origin_y: monitor_info.bounds.origin.y + region.rect.origin.y,
                 width: region.rect.size.width,
                 height: region.rect.size.height,
-                dpi: monitor_info.map_or(1.0, |info| info.scale.get()),
+                dpi: monitor_info.scale.get(),
             };
             let info = CaptureInfo {
                 source: Source::Region(region.rect),
@@ -207,13 +204,16 @@ pub(crate) fn start(
         }
         CaptureTarget::Monitor(id) => {
             let monitor = find_monitor(id.raw())?;
-            let monitor_info = monitors.iter().find(|info| info.id == id);
+            let monitor_info = monitors
+                .iter()
+                .find(|info| info.id == id)
+                .ok_or_else(|| "the monitor to record no longer exists".to_owned())?;
             let cursor_space = CursorSpace::Screen {
-                origin_x: monitor_info.map_or(0, |info| info.bounds.origin.x),
-                origin_y: monitor_info.map_or(0, |info| info.bounds.origin.y),
-                width: monitor_info.map_or(1, |info| info.bounds.size.width),
-                height: monitor_info.map_or(1, |info| info.bounds.size.height),
-                dpi: monitor_info.map_or(1.0, |info| info.scale.get()),
+                origin_x: monitor_info.bounds.origin.x,
+                origin_y: monitor_info.bounds.origin.y,
+                width: monitor_info.bounds.size.width,
+                height: monitor_info.bounds.size.height,
+                dpi: monitor_info.scale.get(),
             };
             let info = CaptureInfo {
                 source: Source::Monitor,
@@ -334,11 +334,21 @@ fn create_encoder(
 
 fn window_rect(hwnd: isize) -> Option<(i32, i32, u32, u32)> {
     use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
     use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
 
+    let handle = HWND(hwnd as *mut std::ffi::c_void);
     let mut rect = RECT::default();
-    unsafe {
-        GetWindowRect(HWND(hwnd as *mut std::ffi::c_void), &mut rect).ok()?;
+    let dwm = unsafe {
+        DwmGetWindowAttribute(
+            handle,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            (&raw mut rect).cast(),
+            std::mem::size_of::<RECT>() as u32,
+        )
+    };
+    if dwm.is_err() && unsafe { GetWindowRect(handle, &mut rect) }.is_err() {
+        return None;
     }
     Some((
         rect.left,
@@ -427,6 +437,10 @@ impl GraphicsCaptureApiHandler for Recorder {
             Source::Monitor | Source::Window => (0, 0, frame.width(), frame.height()),
         };
         if x0 >= x1 || y0 >= y1 || x1 > frame.width() || y1 > frame.height() {
+            self.flags
+                .shared
+                .fail("the recording target changed size; stop and start again");
+            capture_control.stop();
             return Ok(());
         }
         let x1 = x0 + ((x1 - x0) & !1);
@@ -601,5 +615,20 @@ impl Drop for Recorder {
             return;
         }
         self.flags.shared.finish();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::in_frame;
+
+    #[test]
+    fn cursor_samples_stay_inside_the_frame() {
+        assert_eq!(in_frame(100, 50, 0.0, 0.0), Some((0.0, 0.0)));
+        assert_eq!(in_frame(100, 50, 99.5, 49.5), Some((99.5, 49.5)));
+        assert_eq!(in_frame(100, 50, -0.1, 10.0), None);
+        assert_eq!(in_frame(100, 50, 10.0, -0.1), None);
+        assert_eq!(in_frame(100, 50, 100.0, 10.0), None);
+        assert_eq!(in_frame(100, 50, 10.0, 50.0), None);
     }
 }

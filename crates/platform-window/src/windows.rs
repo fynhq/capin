@@ -37,12 +37,14 @@ use windows::core::GUID;
 use crate::{BackdropMaterial, PlatformWindowError, WindowStyle};
 
 pub(super) fn hold_instance_mutex(name: &str) -> bool {
+    use windows::Win32::Foundation::ERROR_ALREADY_EXISTS;
     use windows::Win32::System::Threading::CreateMutexW;
     use windows::core::PCWSTR;
 
     let name: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
     // SAFETY: `name` is NUL-terminated and the returned handle is never closed, so the mutex lives until exit.
     unsafe { CreateMutexW(None, false, PCWSTR(name.as_ptr())) }.is_ok()
+        && std::io::Error::last_os_error().raw_os_error() != Some(ERROR_ALREADY_EXISTS.0 as i32)
 }
 
 pub(super) fn trim_working_set() {

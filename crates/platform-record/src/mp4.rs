@@ -28,7 +28,7 @@ impl BoxSpan {
     }
 }
 
-#[allow(dead_code)]
+#[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
 pub(crate) fn inject_metadata(path: &Path) -> Result<(), String> {
     let mut file = OpenOptions::new()
         .read(true)

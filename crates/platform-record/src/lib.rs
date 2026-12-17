@@ -37,7 +37,7 @@ pub(crate) struct Flags {
     paused_total: Mutex<Duration>,
 }
 
-#[allow(dead_code)]
+#[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
 impl Flags {
     fn new() -> Self {
         Self {
@@ -142,7 +142,7 @@ impl Flags {
     }
 }
 
-#[allow(dead_code)]
+#[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
 pub(crate) fn note_codec_fallback(flags: &Flags, codec: VideoCodec) {
     let preferred = PREFERRED_VIDEO_CODECS[0];
     if codec != preferred {

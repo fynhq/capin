@@ -243,7 +243,7 @@ fn normalize_mixed_char(ch: char, previous: Option<char>, next: Option<char>) ->
     ch
 }
 
-#[allow(dead_code)]
+#[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
 pub(crate) fn merge_recognition_overlap(previous: &str, next: &str) -> String {
     let mut merged = String::with_capacity(previous.len() + next.len());
     merged.push_str(previous);
@@ -499,14 +499,14 @@ fn needs_join_space(previous: char, next: char) -> bool {
     )
 }
 
-#[allow(dead_code)]
+#[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
 pub(crate) fn build_line(text: String, rect: PhysicalRect) -> OcrLine {
     let text = text.trim_end().to_owned();
     let chars = layout_chars(&text, rect);
     OcrLine { text, rect, chars }
 }
 
-#[allow(dead_code)]
+#[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
 pub(crate) fn build_line_from_words(words: &[(String, PhysicalRect)]) -> Option<OcrLine> {
     let words: Vec<(&str, PhysicalRect)> = words
         .iter()
@@ -555,7 +555,7 @@ pub(crate) fn build_line_from_words(words: &[(String, PhysicalRect)]) -> Option<
     })
 }
 
-#[allow(dead_code)]
+#[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
 fn needs_space(previous: char, next: char) -> bool {
     if previous.is_ascii_digit() && next.is_ascii_digit() {
         return false;
@@ -573,7 +573,7 @@ fn needs_space(previous: char, next: char) -> bool {
     )
 }
 
-#[allow(dead_code)]
+#[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
 fn union_rect(a: PhysicalRect, b: PhysicalRect) -> PhysicalRect {
     let left = a.origin.x.min(b.origin.x);
     let top = a.origin.y.min(b.origin.y);
@@ -582,7 +582,7 @@ fn union_rect(a: PhysicalRect, b: PhysicalRect) -> PhysicalRect {
     PhysicalRect::new(left, top, (right - left) as u32, (bottom - top) as u32)
 }
 
-#[allow(dead_code)]
+#[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
 fn layout_chars(text: &str, rect: PhysicalRect) -> Vec<OcrChar> {
     if text.is_empty() || rect.size.width == 0 {
         return Vec::new();
@@ -612,7 +612,7 @@ fn layout_chars(text: &str, rect: PhysicalRect) -> Vec<OcrChar> {
     chars
 }
 
-#[allow(dead_code)]
+#[cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
 fn char_weight(ch: char) -> f32 {
     if ch.is_whitespace() {
         0.5

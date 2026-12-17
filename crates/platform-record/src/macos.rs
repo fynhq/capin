@@ -172,7 +172,8 @@ impl CursorSpace {
                 (location_y - origin_y) * (height as f64 / source_height.max(1.0)),
             ),
         };
-        Some((x as f32, y as f32))
+        (x >= 0.0 && y >= 0.0 && x < width as f64 && y < height as f64)
+            .then_some((x as f32, y as f32))
     }
 }
 

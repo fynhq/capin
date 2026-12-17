@@ -67,22 +67,58 @@ struct OcrJob {
     reply: Sender<TextResult>,
 }
 
-static OCR_WORKER: OnceLock<Result<Sender<OcrJob>, String>> = OnceLock::new();
+static OCR_WORKER: OnceLock<Mutex<Option<Sender<OcrJob>>>> = OnceLock::new();
+
+fn spawn_worker() -> Result<Sender<OcrJob>, String> {
+    let (sender, receiver) = mpsc::channel::<OcrJob>();
+    std::thread::Builder::new()
+        .name("capin-ocr".to_owned())
+        .spawn(move || {
+            // SAFETY: initializing a fresh apartment on this worker thread is safe;
+            // a pre-initialized apartment only changes the returned HRESULT.
+            unsafe {
+                let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            }
+            while let Ok(job) = receiver.recv() {
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    recognize_on_thread(job.frame)
+                }))
+                .unwrap_or_else(|_| Err(OcrError::Platform("the OCR worker panicked".to_owned())));
+                let _ = job.reply.send(result);
+            }
+        })
+        .map(|_| sender)
+        .map_err(|error| error.to_string())
+}
+
+fn ocr_worker() -> Result<Sender<OcrJob>, String> {
+    let slot = OCR_WORKER.get_or_init(|| Mutex::new(None));
+    let mut slot = slot
+        .lock()
+        .map_err(|_| "the OCR worker lock is poisoned".to_owned())?;
+    if let Some(sender) = slot.as_ref() {
+        return Ok(sender.clone());
+    }
+    let sender = spawn_worker()?;
+    *slot = Some(sender.clone());
+    Ok(sender)
+}
+
+fn restart_worker() -> Result<Sender<OcrJob>, String> {
+    let slot = OCR_WORKER.get_or_init(|| Mutex::new(None));
+    let mut slot = slot
+        .lock()
+        .map_err(|_| "the OCR worker lock is poisoned".to_owned())?;
+    *slot = None;
+    let sender = spawn_worker()?;
+    *slot = Some(sender.clone());
+    Ok(sender)
+}
 
 pub(super) fn recognize_text(frame: Arc<RgbaFrame>) -> TextResult {
     let (reply, response) = mpsc::channel();
-    let worker = match OCR_WORKER.get_or_init(|| {
-        let (sender, receiver) = mpsc::channel::<OcrJob>();
-        std::thread::Builder::new()
-            .name("capin-ocr".to_owned())
-            .spawn(move || {
-                while let Ok(job) = receiver.recv() {
-                    let _ = job.reply.send(recognize_on_thread(job.frame));
-                }
-            })
-            .map(|_| sender)
-            .map_err(|error| error.to_string())
-    }) {
+    let job = OcrJob { frame, reply };
+    let worker = match ocr_worker() {
         Ok(worker) => worker,
         Err(error) => {
             return Err(OcrError::Platform(format!(
@@ -90,9 +126,14 @@ pub(super) fn recognize_text(frame: Arc<RgbaFrame>) -> TextResult {
             )));
         }
     };
-    worker
-        .send(OcrJob { frame, reply })
-        .map_err(|_| OcrError::Platform("the OCR worker is unavailable".to_owned()))?;
+    if let Err(mpsc::SendError(job)) = worker.send(job) {
+        let fresh = restart_worker().map_err(|error| {
+            OcrError::Platform(format!("failed to start the OCR worker: {error}"))
+        })?;
+        fresh
+            .send(job)
+            .map_err(|_| OcrError::Platform("the OCR worker is unavailable".to_owned()))?;
+    }
     match response.recv_timeout(std::time::Duration::from_secs(30)) {
         Ok(result) => result,
         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err(OcrError::Platform(
@@ -447,12 +488,6 @@ fn recognize_with_paddle(_image: &image::DynamicImage) -> Option<Result<Vec<OcrL
 }
 
 fn recognize_with_windows(image: &image::DynamicImage) -> Result<Vec<OcrLine>, OcrError> {
-    // SAFETY: initializing a fresh apartment on this worker thread is safe;
-    // a pre-initialized apartment only changes the returned HRESULT.
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-    }
-
     let engine = OcrEngine::TryCreateFromUserProfileLanguages()
         .map_err(platform_error("TryCreateFromUserProfileLanguages"))?;
     let Some(rgba) = image.as_rgba8() else {

@@ -155,7 +155,11 @@ fn automation() -> Option<Automation> {
         }
         // SAFETY: COM is initialized on this thread and every created object is owned by the returned Automation.
         unsafe {
-            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let initialized = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            if initialized.is_err() && initialized != windows::Win32::Foundation::RPC_E_CHANGED_MODE
+            {
+                return None;
+            }
             let automation =
                 CoCreateInstance::<_, IUIAutomation2>(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)
                     .ok()?;
