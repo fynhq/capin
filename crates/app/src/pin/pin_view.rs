@@ -155,15 +155,11 @@ impl Render for PinView {
             .children(text_layers)
             .children(flash);
         let code_overlay = self
-            .code()
-            .filter(|_| {
-                self.hover
-                    && self.hover_code
-                    && !self.values.borrow().click_through
-                    && self.drag.is_none()
-            })
-            .and_then(|code| {
-                let (left, top, width, height) = self.code_display_rect(window.viewport_size())?;
+            .hovered_code()
+            .filter(|_| self.hover && !self.values.borrow().click_through && self.drag.is_none())
+            .map(|code| {
+                let (left, top, width, height) =
+                    self.code_display_rect(code, window.viewport_size());
                 let language = settings_state::get().language;
                 let url = pin_qr::qr_url(&code.content);
                 let accent = theme.accent;
@@ -226,42 +222,38 @@ impl Render for PinView {
                     );
                 }
                 let copy_tooltip = t(language, "pin.qr_copy").to_owned();
-                Some(
-                    overlay
-                        .child(
-                            div()
-                                .id("pin-qr-copy")
-                                .absolute()
-                                .top(px(copy_inset))
-                                .right(px(copy_inset))
-                                .w(px(copy_size))
-                                .h(px(copy_size))
-                                .rounded(px(copy_size * 0.3))
-                                .role(Role::Button)
-                                .aria_label(copy_tooltip.clone())
-                                .bg(rgba(0xFFFFFFF2))
-                                .hover(move |style| style.bg(rgb(0xFFFFFF)))
-                                .tooltip(move |_, cx| {
-                                    crate::ui::tooltip_view(copy_tooltip.clone(), cx)
-                                })
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(|this, _, window, cx| {
-                                        window.focus(&this.focus_handle, cx);
-                                        cx.stop_propagation();
-                                    }),
-                                )
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.copy_code(cx);
+                overlay
+                    .child(
+                        div()
+                            .id("pin-qr-copy")
+                            .absolute()
+                            .top(px(copy_inset))
+                            .right(px(copy_inset))
+                            .w(px(copy_size))
+                            .h(px(copy_size))
+                            .rounded(px(copy_size * 0.3))
+                            .role(Role::Button)
+                            .aria_label(copy_tooltip.clone())
+                            .bg(rgba(0xFFFFFFF2))
+                            .hover(move |style| style.bg(rgb(0xFFFFFF)))
+                            .tooltip(move |_, cx| crate::ui::tooltip_view(copy_tooltip.clone(), cx))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, window, cx| {
+                                    window.focus(&this.focus_handle, cx);
                                     cx.stop_propagation();
-                                }))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(icons::icon(icons::COPY, copy_size * 0.55, rgb(0x1F2328))),
-                        )
-                        .into_any_element(),
-                )
+                                }),
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.copy_code(cx);
+                                cx.stop_propagation();
+                            }))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(icons::icon(icons::COPY, copy_size * 0.55, rgb(0x1F2328))),
+                    )
+                    .into_any_element()
             });
         let cursor = match &self.content {
             PinContent::Image { .. } if self.drag.is_some() => crate::ui::closed_hand_cursor(),
@@ -427,7 +419,7 @@ impl Render for PinView {
                     return;
                 }
                 let over_text = this.text_index_at(event.position).is_some();
-                let over_code = this.code_hit(event.position, window.viewport_size());
+                let over_code = this.code_at(event.position, window.viewport_size());
                 let mut changed = false;
                 if !this.hover {
                     this.hover = true;
@@ -451,7 +443,7 @@ impl Render for PinView {
                 cx.listener(|this, event: &MouseUpEvent, window, cx| {
                     let display = window.display(cx).map(|display| display.id());
                     this.display = display;
-                    let over_code = this.code_hit(event.position, window.viewport_size());
+                    let over_code = this.code_at(event.position, window.viewport_size());
                     let code_changed = over_code != this.hover_code;
                     this.hover_code = over_code;
                     if this.drag.take().is_some() {
@@ -484,8 +476,8 @@ impl Render for PinView {
                     this.hover_text = false;
                     changed = true;
                 }
-                if this.hover_code {
-                    this.hover_code = false;
+                if this.hover_code.is_some() {
+                    this.hover_code = None;
                     changed = true;
                 }
                 if this.hover {

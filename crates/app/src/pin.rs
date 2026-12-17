@@ -382,7 +382,7 @@ struct PinView {
     selecting: bool,
     drag: Option<PinDrag>,
     hover_text: bool,
-    hover_code: bool,
+    hover_code: Option<usize>,
     hover: bool,
     content_generation: u64,
     flash_alpha: f32,
@@ -427,7 +427,7 @@ impl PinView {
             selecting: false,
             drag: None,
             hover_text: false,
-            hover_code: false,
+            hover_code: None,
             hover: false,
             content_generation: 1,
             flash_alpha: 0.0,
@@ -500,15 +500,22 @@ impl PinView {
         })
     }
 
-    fn code(&self) -> Option<&platform_ocr::OcrCode> {
+    fn codes(&self) -> &[platform_ocr::OcrCode] {
         if !settings_state::get().pin_qr {
-            return None;
+            return &[];
         }
-        self.ocr.as_ref().and_then(|output| output.codes.first())
+        self.ocr
+            .as_ref()
+            .map(|output| output.codes.as_slice())
+            .unwrap_or(&[])
+    }
+
+    fn hovered_code(&self) -> Option<&platform_ocr::OcrCode> {
+        self.hover_code.and_then(|index| self.codes().get(index))
     }
 
     fn code_text(&self) -> Option<&str> {
-        self.code().map(|code| code.content.as_str())
+        self.hovered_code().map(|code| code.content.as_str())
     }
 
     fn image_layout(&self, zoom: f32, viewport: Size<Pixels>) -> (f32, f32, f32) {
@@ -529,26 +536,30 @@ impl PinView {
         )
     }
 
-    fn code_display_rect(&self, viewport: Size<Pixels>) -> Option<(f32, f32, f32, f32)> {
-        let rect = self.code()?.rect;
+    fn code_display_rect(
+        &self,
+        code: &platform_ocr::OcrCode,
+        viewport: Size<Pixels>,
+    ) -> (f32, f32, f32, f32) {
+        let rect = code.rect;
         let zoom = self.values.borrow().zoom;
         let (fit, offset_x, offset_y) = self.image_layout(zoom, viewport);
         let scale = zoom * fit;
-        Some((
+        (
             offset_x + rect.origin.x as f32 * scale,
             offset_y + rect.origin.y as f32 * scale,
             rect.size.width as f32 * scale,
             rect.size.height as f32 * scale,
-        ))
+        )
     }
 
-    fn code_hit(&self, position: Point<Pixels>, viewport: Size<Pixels>) -> bool {
-        let Some((left, top, width, height)) = self.code_display_rect(viewport) else {
-            return false;
-        };
+    fn code_at(&self, position: Point<Pixels>, viewport: Size<Pixels>) -> Option<usize> {
         let x = f32::from(position.x);
         let y = f32::from(position.y);
-        x >= left && y >= top && x <= left + width && y <= top + height
+        self.codes().iter().position(|code| {
+            let (left, top, width, height) = self.code_display_rect(code, viewport);
+            x >= left && y >= top && x <= left + width && y <= top + height
+        })
     }
 
     fn text_lines(&self) -> Option<&[platform_ocr::OcrLine]> {
