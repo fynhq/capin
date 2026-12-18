@@ -8,7 +8,7 @@ O Capin é uma ferramenta de captura de tela, anotação, fixação, OCR, captur
 
 As capturas de janela mantêm a sombra e a margem no estilo do sistema. As capturas de região podem definir o próprio raio de canto e sombra. O aplicativo na bandeja fica em cerca de 5 MB ocioso no Windows 11 (build de release); a memória sobe durante uma captura e volta a estabilizar depois. Tudo é processado localmente — sem upload, sem telemetria.
 
-[English](../README.md) | [中文](README.zh.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | Português | [Русский](README.ru.md)
+[English](../README.md) | [中文](README.zh.md) | [Русский](README.ru.md) | [Español](README.es.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Français](README.fr.md) | Português | [Deutsch](README.de.md)
 
 ## Instalação
 
@@ -20,12 +20,7 @@ As capturas de janela mantêm a sombra e a margem no estilo do sistema. As captu
 xattr -d -r com.apple.quarantine /Applications/Capin.app
 ```
 
-A detecção de elementos exige a permissão de Acessibilidade em **Ajustes do Sistema → Privacidade e Segurança**. Após instalar cada nova versão, limpe as permissões antigas no Terminal e autorize novamente no Capin em Ajustes → Geral → Permissões (reinicie o Capin após conceder a gravação de tela):
-
-```sh
-tccutil reset Accessibility io.github.fynhq.capin
-tccutil reset ScreenCapture io.github.fynhq.capin
-```
+A detecção de elementos exige a permissão de Acessibilidade em **Ajustes do Sistema → Privacidade e Segurança**.
 
 **Atualização e desinstalação** — As configurações ficam no diretório de dados do usuário; capturas e gravações vão para as pastas Imagens e Vídeos até serem removidas manualmente. Não há atualização automática: no Windows, execute o novo setup sobre a instalação existente (ou substitua a pasta portátil); no macOS, substitua o app, remova a quarentena novamente e autorize de novo. Para desinstalar, use Configurações → Aplicativos no Windows (ou exclua a pasta portátil) e apague o app no macOS. Cada versão inclui `SHA256SUMS`; verifique com `sha256sum -c SHA256SUMS` (no macOS, `shasum -a 256 -c SHA256SUMS`).
 

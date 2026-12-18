@@ -8,7 +8,7 @@ Capin은 Windows 10+ 및 macOS 13+용 스크린샷, 주석, 핀, OCR, 긴 캡처
 
 창 캡처는 시스템 스타일의 그림자와 여백을 유지합니다. 영역 캡처는 자체 모서리 반경과 그림자를 설정할 수 있습니다. Windows 11에서 트레이 상주 시 메모리는 약 5 MB(릴리스 빌드)이며, 캡처 중에는 증가했다가 완료 후 서서히 줄어듭니다. 모든 처리는 로컬에서 이루어지며 업로드나 텔레메트리가 없습니다.
 
-[English](../README.md) | [中文](README.zh.md) | [日本語](README.ja.md) | 한국어 | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português](README.pt.md) | [Русский](README.ru.md)
+[English](../README.md) | [中文](README.zh.md) | [Русский](README.ru.md) | [Español](README.es.md) | [日本語](README.ja.md) | 한국어 | [Français](README.fr.md) | [Português](README.pt.md) | [Deutsch](README.de.md)
 
 ## 설치
 
@@ -20,12 +20,7 @@ Capin은 Windows 10+ 및 macOS 13+용 스크린샷, 주석, 핀, OCR, 긴 캡처
 xattr -d -r com.apple.quarantine /Applications/Capin.app
 ```
 
-요소 인식에는 **시스템 설정 → 개인정보 보호 및 보안**의 손쉬운 사용 권한이 필요합니다. 새 버전을 설치할 때마다 터미널에서 이전 권한을 초기화한 뒤 Capin의 설정 → 일반 → 권한에서 다시 허용하세요(화면 기록 허용 후에는 Capin을 재시작해야 합니다):
-
-```sh
-tccutil reset Accessibility io.github.fynhq.capin
-tccutil reset ScreenCapture io.github.fynhq.capin
-```
+요소 인식에는 **시스템 설정 → 개인정보 보호 및 보안**의 손쉬운 사용 권한이 필요합니다.
 
 **업그레이드 및 제거** — 설정은 사용자 데이터 디렉터리에, 캡처와 녹화는 사진/비디오 폴더에 저장되며 직접 삭제해야 합니다. 자동 업데이트는 없습니다. Windows에서는 새 설치 프로그램을 기존 설치 위에 실행하거나 포터블 폴더를 교체합니다. macOS에서는 앱을 교체한 뒤 격리 플래그를 다시 제거하고 재허용하세요. 제거는 Windows에서 설정 → 앱(포터블은 폴더 삭제), macOS에서는 앱을 삭제합니다. 각 릴리스에는 `SHA256SUMS`가 포함됩니다. `sha256sum -c SHA256SUMS`(macOS는 `shasum -a 256 -c SHA256SUMS`)로 검증하세요.
 

@@ -8,7 +8,7 @@ Capin 是面向 Windows 10+ 与 macOS 13+ 的截图、标注、贴图、OCR、�
 
 窗口截图保留系统风格阴影与内边距。区域截图可单独设置圆角与阴影。Windows 11 上托盘空闲约 5 MB，截图期间内存会上升，完成后逐步回落。所有内容仅在本机处理，不上传、无遥测。
 
-[English](../README.md) | 中文 | [日本語](README.ja.md) | [한국어](README.ko.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [Português](README.pt.md) | [Русский](README.ru.md)
+[English](../README.md) | 中文 | [Русский](README.ru.md) | [Español](README.es.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Français](README.fr.md) | [Português](README.pt.md) | [Deutsch](README.de.md)
 
 ## 安装
 
@@ -20,12 +20,7 @@ Capin 是面向 Windows 10+ 与 macOS 13+ 的截图、标注、贴图、OCR、�
 xattr -d -r com.apple.quarantine /Applications/Capin.app
 ```
 
-元素识别需在“系统设置 → 隐私与安全性 → 辅助功能”中授权 Capin。每次安装新版本后，先在终端清除旧授权，再在 Capin 的“设置 → 通用 → 权限”中重新授权（屏幕录制授权后需重启 Capin）：
-
-```sh
-tccutil reset Accessibility io.github.fynhq.capin
-tccutil reset ScreenCapture io.github.fynhq.capin
-```
+元素识别需在“系统设置 → 隐私与安全性 → 辅助功能”中授权 Capin。
 
 **升级与卸载** — 配置保留在用户数据目录，截图与录屏保存在图片/视频目录，需手动删除。没有自动更新：Windows 运行新的 setup 覆盖安装（绿色包替换目录），macOS 替换 app 后重新移除隔离标记并重新授权。卸载时，Windows 在“设置 → 应用”中卸载（绿色包直接删除目录），macOS 删除应用。每个 Release 附带 `SHA256SUMS`；可在包目录执行 `sha256sum -c SHA256SUMS`（macOS 用 `shasum -a 256 -c SHA256SUMS`）。
 

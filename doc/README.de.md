@@ -8,7 +8,7 @@ Capin ist ein Werkzeug für Screenshots, Anmerkungen, Anheften, OCR, lange Aufna
 
 Fensteraufnahmen behalten den systemüblichen Schatten und Rand. Bereichsaufnahmen können eigenen Eckenradius und Schatten festlegen. Das Tray-App belegt unter Windows 11 im Leerlauf etwa 5 MB (Release-Build); während einer Aufnahme steigt der Speicher und pendelt sich danach wieder ein. Alles wird lokal verarbeitet — kein Upload, keine Telemetrie.
 
-[English](../README.md) | [中文](README.zh.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | Deutsch | [Français](README.fr.md) | [Español](README.es.md) | [Português](README.pt.md) | [Русский](README.ru.md)
+[English](../README.md) | [中文](README.zh.md) | [Русский](README.ru.md) | [Español](README.es.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Français](README.fr.md) | [Português](README.pt.md) | Deutsch
 
 ## Installation
 
@@ -20,12 +20,7 @@ Fensteraufnahmen behalten den systemüblichen Schatten und Rand. Bereichsaufnahm
 xattr -d -r com.apple.quarantine /Applications/Capin.app
 ```
 
-Die Elementerkennung benötigt die Bedienungshilfen-Berechtigung unter **Systemeinstellungen → Datenschutz & Sicherheit**. Nach jeder neuen Version lösche die alten Freigaben im Terminal und erteile sie in Capin unter Einstellungen → Allgemein → Berechtigungen erneut (nach der Freigabe der Bildschirmaufnahme Capin neu starten):
-
-```sh
-tccutil reset Accessibility io.github.fynhq.capin
-tccutil reset ScreenCapture io.github.fynhq.capin
-```
+Die Elementerkennung benötigt die Bedienungshilfen-Berechtigung unter **Systemeinstellungen → Datenschutz & Sicherheit**.
 
 **Upgrade und Deinstallation** — Einstellungen bleiben im Benutzerdatenverzeichnis, Aufnahmen und Aufzeichnungen landen in den Bilder- bzw. Videos-Ordnern, bis sie manuell gelöscht werden. Es gibt kein Auto-Update: Unter Windows das neue Setup über die bestehende Installation ausführen (oder den portablen Ordner ersetzen); unter macOS die App ersetzen, das Quarantäne-Flag erneut entfernen und neu autorisieren. Zum Deinstallieren unter Windows Einstellungen → Apps verwenden (portable: Ordner löschen), unter macOS die App löschen. Jedes Release enthält `SHA256SUMS`; prüfe mit `sha256sum -c SHA256SUMS` (unter macOS `shasum -a 256 -c SHA256SUMS`).
 

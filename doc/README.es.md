@@ -8,7 +8,7 @@ Capin es una herramienta de captura de pantalla, anotación, fijación, OCR, cap
 
 Las capturas de ventana conservan la sombra y el margen del sistema. Las capturas de región pueden definir su propio radio de esquina y sombra. La aplicación de bandeja consume unos 5 MB en reposo en Windows 11 (versión release); la memoria sube durante una captura y se estabiliza después. Todo se procesa localmente: sin subidas ni telemetría.
 
-[English](../README.md) | [中文](README.zh.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | Español | [Português](README.pt.md) | [Русский](README.ru.md)
+[English](../README.md) | [中文](README.zh.md) | [Русский](README.ru.md) | Español | [日本語](README.ja.md) | [한국어](README.ko.md) | [Français](README.fr.md) | [Português](README.pt.md) | [Deutsch](README.de.md)
 
 ## Instalación
 
@@ -20,12 +20,7 @@ Las capturas de ventana conservan la sombra y el margen del sistema. Las captura
 xattr -d -r com.apple.quarantine /Applications/Capin.app
 ```
 
-La detección de elementos requiere el permiso de Accesibilidad en **Ajustes del Sistema → Privacidad y seguridad**. Tras instalar cada versión nueva, borra los permisos antiguos en Terminal y vuelve a autorizar en Capin, en Ajustes → General → Permisos (reinicia Capin después de conceder la grabación de pantalla):
-
-```sh
-tccutil reset Accessibility io.github.fynhq.capin
-tccutil reset ScreenCapture io.github.fynhq.capin
-```
+La detección de elementos requiere el permiso de Accesibilidad en **Ajustes del Sistema → Privacidad y seguridad**.
 
 **Actualización y desinstalación** — Los ajustes se guardan en el directorio de datos del usuario; las capturas y grabaciones van a las carpetas Imágenes y Vídeos hasta que se eliminen manualmente. No hay actualización automática: en Windows ejecuta el nuevo setup sobre la instalación existente (o sustituye la carpeta portable); en macOS sustituye la app, elimina de nuevo la cuarentena y vuelve a autorizar. Para desinstalar, usa Configuración → Aplicaciones en Windows (o elimina la carpeta portable) y borra la app en macOS. Cada versión incluye `SHA256SUMS`; verifícalo con `sha256sum -c SHA256SUMS` (en macOS, `shasum -a 256 -c SHA256SUMS`).
 

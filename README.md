@@ -8,7 +8,7 @@ Capin is a screenshot, annotation, pin, OCR, scrolling-capture, and screen-recor
 
 Window captures keep the system-style shadow and padding. Region captures can set their own corner radius and shadow. The tray app idles at about 5 MB on Windows 11 (release build); memory rises during a capture and settles back down afterwards. Everything is processed locally — no upload, no telemetry.
 
-English | [中文](doc/README.zh.md) | [日本語](doc/README.ja.md) | [한국어](doc/README.ko.md) | [Deutsch](doc/README.de.md) | [Français](doc/README.fr.md) | [Español](doc/README.es.md) | [Português](doc/README.pt.md) | [Русский](doc/README.ru.md)
+English | [中文](doc/README.zh.md) | [Русский](doc/README.ru.md) | [Español](doc/README.es.md) | [日本語](doc/README.ja.md) | [한국어](doc/README.ko.md) | [Français](doc/README.fr.md) | [Português](doc/README.pt.md) | [Deutsch](doc/README.de.md)
 
 ## Install
 
@@ -20,12 +20,7 @@ English | [中文](doc/README.zh.md) | [日本語](doc/README.ja.md) | [한국�
 xattr -d -r com.apple.quarantine /Applications/Capin.app
 ```
 
-Element detection needs Accessibility permission under **System Settings → Privacy & Security**. After each new version is installed, clear the old grants in Terminal, then re-authorize in Capin under Settings → General → Permissions (restart Capin after granting Screen Recording):
-
-```sh
-tccutil reset Accessibility io.github.fynhq.capin
-tccutil reset ScreenCapture io.github.fynhq.capin
-```
+Element detection needs Accessibility permission under **System Settings → Privacy & Security**.
 
 **Upgrade and uninstall** — Settings stay in the user data directory; captures and recordings go to the Pictures and Videos folders until removed manually. There is no auto-update: on Windows run the new setup over the existing install (or replace the portable folder); on macOS replace the app, remove the quarantine flag again, and re-authorize. To uninstall, use Settings → Apps on Windows (or delete the portable folder) and delete the app on macOS. Each release includes `SHA256SUMS`; verify with `sha256sum -c SHA256SUMS` (on macOS use `shasum -a 256 -c SHA256SUMS`).
 

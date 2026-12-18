@@ -8,7 +8,7 @@ Capin est un outil de capture d'écran, d'annotation, d'épinglage, d'OCR, de ca
 
 Les captures de fenêtre conservent l'ombre et les marges du système. Les captures de zone peuvent définir leur propre rayon d'angle et ombre. L'application en barre d'état utilise environ 5 Mo au repos sous Windows 11 (build de release) ; la mémoire augmente pendant une capture puis redescend. Tout est traité localement — aucun envoi, aucune télémétrie.
 
-[English](../README.md) | [中文](README.zh.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Deutsch](README.de.md) | Français | [Español](README.es.md) | [Português](README.pt.md) | [Русский](README.ru.md)
+[English](../README.md) | [中文](README.zh.md) | [Русский](README.ru.md) | [Español](README.es.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | Français | [Português](README.pt.md) | [Deutsch](README.de.md)
 
 ## Installation
 
@@ -20,12 +20,7 @@ Les captures de fenêtre conservent l'ombre et les marges du système. Les captu
 xattr -d -r com.apple.quarantine /Applications/Capin.app
 ```
 
-La détection d'éléments nécessite l'autorisation Accessibilité dans **Réglages Système → Confidentialité et sécurité**. Après chaque nouvelle version, effacez les anciennes autorisations dans le Terminal, puis réautorisez dans Capin sous Réglages → Général → Autorisations (redémarrez Capin après avoir accordé l'enregistrement de l'écran) :
-
-```sh
-tccutil reset Accessibility io.github.fynhq.capin
-tccutil reset ScreenCapture io.github.fynhq.capin
-```
+La détection d'éléments nécessite l'autorisation Accessibilité dans **Réglages Système → Confidentialité et sécurité**.
 
 **Mise à niveau et désinstallation** — Les réglages restent dans le dossier de données utilisateur ; les captures et enregistrements vont dans les dossiers Images et Vidéos jusqu'à leur suppression manuelle. Il n'y a pas de mise à jour automatique : sous Windows, exécutez le nouveau setup par-dessus l'installation existante (ou remplacez le dossier portable) ; sous macOS, remplacez l'application, retirez à nouveau l'attribut de quarantaine et réautorisez. Pour désinstaller, utilisez Paramètres → Applications sous Windows (ou supprimez le dossier portable) et supprimez l'application sous macOS. Chaque version inclut `SHA256SUMS` ; vérifiez avec `sha256sum -c SHA256SUMS` (sous macOS, `shasum -a 256 -c SHA256SUMS`).
 

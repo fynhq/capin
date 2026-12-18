@@ -859,7 +859,7 @@ mod tests {
                 .iter()
                 .find(|option| option.selected)
                 .map(|option| option.value),
-            Some(1)
+            Some(0)
         );
         let paddings = select_options(SelectKind::WindowPadding, &settings);
         assert!(

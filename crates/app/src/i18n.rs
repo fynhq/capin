@@ -17,15 +17,15 @@ pub enum Language {
 
 impl Language {
     pub const ALL: [Self; 9] = [
-        Self::Zh,
         Self::En,
+        Self::Zh,
+        Self::Ru,
+        Self::Es,
         Self::Ja,
         Self::Ko,
-        Self::De,
         Self::Fr,
-        Self::Es,
         Self::Pt,
-        Self::Ru,
+        Self::De,
     ];
 
     pub const fn code(self) -> &'static str {
