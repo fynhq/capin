@@ -7,7 +7,7 @@ The list covers the components used by the Windows and macOS binaries
 (588 packages in the union of all four shipped targets).
 A package may be present on only some platforms or architectures.
 
-Generated from Cargo.lock. Dependency-set fingerprint: 3056629a679e759b74ba104ed669ec9cb281d11fa8e670be221ed82c4920911e.
+Generated from Cargo.lock. Dependency-set fingerprint: aa159a4f6ebd6effb0ce1d4a892bbd3fcd262c6bd755246ebca3232483eaf88f.
 
 License expressions are shown as declared by the upstream package (usually
 SPDX syntax). Where a component is offered under several licenses, Capin
@@ -48,7 +48,7 @@ authoritative.
 | async-channel | 2.5.0 | Apache-2.0 OR MIT | https://github.com/smol-rs/async-channel |
 | async-executor | 1.14.1 | Apache-2.0 OR MIT | https://github.com/smol-rs/async-executor |
 | async-fs | 2.3.0 | Apache-2.0 OR MIT | https://github.com/smol-rs/async-fs |
-| async-io | 2.6.0 | Apache-2.0 OR MIT | https://github.com/smol-rs/async-io |
+| async-io | 2.7.0 | Apache-2.0 OR MIT | https://github.com/smol-rs/async-io |
 | async-lock | 3.5.0 | Apache-2.0 OR MIT | https://github.com/smol-rs/async-lock |
 | async-net | 2.0.0 | Apache-2.0 OR MIT | https://github.com/smol-rs/async-net |
 | async-process | 2.6.0 | Apache-2.0 OR MIT | https://github.com/smol-rs/async-process |
@@ -59,7 +59,7 @@ authoritative.
 | av1-grain | 0.2.5 | BSD-2-Clause | https://github.com/rust-av/av1-grain |
 | avif-serialize | 0.8.9 | BSD-3-Clause | https://github.com/kornelski/avif-serialize |
 | backtrace | 0.3.77 | MIT OR Apache-2.0 | https://github.com/rust-lang/backtrace-rs |
-| base62 | 2.2.6 | MIT | https://github.com/fbernier/base62 |
+| base62 | 2.3.0 | MIT | https://github.com/fbernier/base62 |
 | base64 | 0.23.1 | MIT OR Apache-2.0 | https://github.com/marshallpierce/rust-base64 |
 | base64ct | 1.8.3 | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats |
 | bit_field | 0.10.4 | MIT OR Apache-2.0 | https://github.com/phil-opp/rust-bit-field |
@@ -97,7 +97,7 @@ authoritative.
 | crossbeam-deque | 0.8.8 | MIT OR Apache-2.0 | https://github.com/crossbeam-rs/crossbeam |
 | crossbeam-epoch | 0.9.21 | MIT OR Apache-2.0 | https://github.com/crossbeam-rs/crossbeam |
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 | https://github.com/crossbeam-rs/crossbeam |
-| ctor | 1.0.14 | Apache-2.0 OR MIT | https://github.com/mmastrac/linktime |
+| ctor | 1.0.15 | Apache-2.0 OR MIT | https://github.com/mmastrac/linktime |
 | data-url | 0.3.2 | MIT OR Apache-2.0 | https://github.com/servo/rust-url |
 | der | 0.8.3 | Apache-2.0 OR MIT | https://github.com/RustCrypto/formats |
 | derive_more | 2.1.1 | MIT | https://github.com/JelteF/derive_more |
@@ -175,19 +175,19 @@ authoritative.
 | globset | 0.4.22 | Unlicense OR MIT | https://github.com/BurntSushi/ripgrep/tree/master/crates/globset |
 | globwalk | 0.8.1 | MIT | https://github.com/gilnaa/globwalk |
 | gpui | 0.3.0 | Apache-2.0 | https://github.com/zed-industries/gpui |
-| gpui-base | 1.0.0 | Apache-2.0 | https://github.com/longbridge/gpui-kit |
-| gpui-component | 1.0.0 | Apache-2.0 | https://github.com/longbridge/gpui-kit |
-| gpui-component-macros | 1.0.0 | Apache-2.0 | https://crates.io/crates/gpui-component-macros/1.0.0 |
-| gpui-fast | 0.1.23 | Apache-2.0 | https://github.com/longbridge/gpui-fast |
-| gpui-fast-apple | 0.1.23 | Apache-2.0 | https://github.com/longbridge/gpui-fast |
-| gpui-fast-d3d11 | 0.1.23 | Apache-2.0 | https://github.com/longbridge/gpui-fast |
-| gpui-fast-macos | 0.1.23 | Apache-2.0 | https://github.com/longbridge/gpui-fast |
-| gpui-fast-macros | 0.1.23 | Apache-2.0 | https://github.com/longbridge/gpui-fast |
-| gpui-fast-platform | 0.1.23 | Apache-2.0 | https://github.com/longbridge/gpui-fast |
-| gpui-fast-scheduler | 0.1.23 | Apache-2.0 | https://github.com/longbridge/gpui-fast |
-| gpui-fast-windows | 0.1.23 | Apache-2.0 | https://github.com/longbridge/gpui-fast |
-| gpui-kit | 1.0.0 | Apache-2.0 | https://github.com/longbridge/gpui-kit |
-| gpui-kit-assets | 1.0.0 | Apache-2.0 | https://github.com/longbridge/gpui-kit |
+| gpui-base | 1.1.0 | Apache-2.0 | https://github.com/longbridge/gpui-kit |
+| gpui-component | 1.1.0 | Apache-2.0 | https://github.com/longbridge/gpui-kit |
+| gpui-component-macros | 1.1.0 | Apache-2.0 | https://crates.io/crates/gpui-component-macros/1.1.0 |
+| gpui-fast | 0.1.24 | Apache-2.0 | https://github.com/longbridge/gpui-fast |
+| gpui-fast-apple | 0.1.24 | Apache-2.0 | https://github.com/longbridge/gpui-fast |
+| gpui-fast-d3d11 | 0.1.24 | Apache-2.0 | https://github.com/longbridge/gpui-fast |
+| gpui-fast-macos | 0.1.24 | Apache-2.0 | https://github.com/longbridge/gpui-fast |
+| gpui-fast-macros | 0.1.24 | Apache-2.0 | https://github.com/longbridge/gpui-fast |
+| gpui-fast-platform | 0.1.24 | Apache-2.0 | https://github.com/longbridge/gpui-fast |
+| gpui-fast-scheduler | 0.1.24 | Apache-2.0 | https://github.com/longbridge/gpui-fast |
+| gpui-fast-windows | 0.1.24 | Apache-2.0 | https://github.com/longbridge/gpui-fast |
+| gpui-kit | 1.1.0 | Apache-2.0 | https://github.com/longbridge/gpui-kit |
+| gpui-kit-assets | 1.1.0 | Apache-2.0 | https://github.com/longbridge/gpui-kit |
 | gpui-macros | 0.3.0 | Apache-2.0 | https://github.com/zed-industries/gpui |
 | gpui-pre-macros | 0.3.16 | Apache-2.0 | https://github.com/zed-industries/zed |
 | gpui_derive_refineable | 0.3.0 | Apache-2.0 | https://github.com/zed-industries/gpui |
@@ -217,7 +217,7 @@ authoritative.
 | httparse | 1.10.1 | MIT OR Apache-2.0 | https://github.com/seanmonstar/httparse |
 | i_float | 5.0.0 | MIT | https://github.com/iShape-Rust/iFloat |
 | i_key_sort | 0.12.0 | MIT | https://github.com/iShape-Rust/iKeySort |
-| i_overlay | 9.3.0 | MIT OR Apache-2.0 | https://github.com/iShape-Rust/iOverlay |
+| i_overlay | 9.4.0 | MIT OR Apache-2.0 | https://github.com/iShape-Rust/iOverlay |
 | i_shape | 5.0.0 | MIT | https://github.com/iShape-Rust/i_shape |
 | i_tree | 0.20.0 | MIT | https://github.com/iShape-Rust/iTree |
 | iana-time-zone | 0.1.65 | MIT OR Apache-2.0 | https://github.com/strawlab/iana-time-zone |
@@ -241,7 +241,7 @@ authoritative.
 | imagesize | 0.15.0 | MIT | https://github.com/Roughsketch/imagesize |
 | imgref | 1.12.3 | CC0-1.0 OR Apache-2.0 | https://github.com/kornelski/imgref |
 | indexmap | 2.15.0 | Apache-2.0 OR MIT | https://github.com/indexmap-rs/indexmap |
-| inventory | 0.3.25 | MIT OR Apache-2.0 | https://github.com/dtolnay/inventory |
+| inventory | 0.3.27 | MIT OR Apache-2.0 | https://github.com/dtolnay/inventory |
 | itertools | 0.11.0 | MIT OR Apache-2.0 | https://github.com/rust-itertools/itertools |
 | itertools | 0.14.0 | MIT OR Apache-2.0 | https://github.com/rust-itertools/itertools |
 | itoa | 1.0.19 | MIT OR Apache-2.0 | https://github.com/dtolnay/itoa |
@@ -256,13 +256,13 @@ authoritative.
 | jiff-tzdb-platform | 0.1.3 | Unlicense OR MIT | https://github.com/BurntSushi/jiff |
 | jiff-tzdb-platform | 1.0.0 | Unlicense OR MIT | https://github.com/BurntSushi/jiff |
 | keyboard-types | 0.8.3 | MIT OR Apache-2.0 | https://github.com/rust-windowing/keyboard-types |
-| kurbo | 0.13.1 | Apache-2.0 OR MIT | https://github.com/linebender/kurbo |
+| kurbo | 0.13.2 | Apache-2.0 OR MIT | https://github.com/linebender/kurbo |
 | lazy_static | 1.5.1 | MIT OR Apache-2.0 | https://github.com/rust-lang-nursery/lazy-static.rs |
 | lebe | 0.5.3 | BSD-3-Clause | https://github.com/johannesvollmer/lebe |
-| libc | 0.2.191 | MIT OR Apache-2.0 | https://github.com/rust-lang/libc |
+| libc | 0.2.192 | MIT OR Apache-2.0 | https://github.com/rust-lang/libc |
 | libm | 0.2.16 | MIT | https://github.com/rust-lang/compiler-builtins |
 | linebender_resource_handle | 0.1.1 | Apache-2.0 OR MIT | https://github.com/linebender/raw_resource_handle |
-| link-section | 0.19.4 | Apache-2.0 OR MIT | https://github.com/mmastrac/linktime |
+| link-section | 0.19.5 | Apache-2.0 OR MIT | https://github.com/mmastrac/linktime |
 | linktime-proc-macro | 0.2.3 | Apache-2.0 OR MIT | https://github.com/mmastrac/linktime |
 | litemap | 0.8.3 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | lock_api | 0.4.14 | MIT OR Apache-2.0 | https://github.com/Amanieu/parking_lot |
@@ -286,7 +286,7 @@ authoritative.
 | miniz_oxide | 0.8.9 | MIT OR Zlib OR Apache-2.0 | https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide |
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 | https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide |
 | moxcms | 0.8.2 | BSD-3-Clause OR Apache-2.0 | https://github.com/awxkee/moxcms.git |
-| muda | 0.22.2 | Apache-2.0 OR MIT | https://github.com/tauri-apps/muda |
+| muda | 0.22.3 | Apache-2.0 OR MIT | https://github.com/tauri-apps/muda |
 | multiversion | 0.8.1 | MIT OR Apache-2.0 | https://github.com/calebzulawski/multiversion |
 | multiversion-macros | 0.8.1 | MIT OR Apache-2.0 | https://github.com/calebzulawski/multiversion |
 | multiversion_no_op | 1.0.0 | Apache-2.0 OR MIT | https://github.com/hsivonen/multiversion_no_op |
@@ -299,7 +299,7 @@ authoritative.
 | nom | 8.0.0 | MIT | https://github.com/rust-bakery/nom |
 | noop_proc_macro | 0.3.0 | MIT | https://github.com/lu-zero/noop_proc_macro |
 | normpath | 1.5.2 | MIT OR Apache-2.0 | https://github.com/dylni/normpath |
-| notify | 9.0.0 | CC0-1.0 | https://github.com/notify-rs/notify.git |
+| notify | 9.0.1 | CC0-1.0 | https://github.com/notify-rs/notify.git |
 | notify-types | 2.3.1 | MIT OR Apache-2.0 | https://github.com/notify-rs/notify.git |
 | ntapi | 0.4.3 | Apache-2.0 OR MIT | https://github.com/MSxDOS/ntapi |
 | num | 0.4.3 | MIT OR Apache-2.0 | https://github.com/rust-num/num |
@@ -394,7 +394,7 @@ authoritative.
 | rand_core | 0.9.5 | MIT OR Apache-2.0 | https://github.com/rust-random/rand |
 | rand_distr | 0.6.0 | MIT OR Apache-2.0 | https://github.com/rust-random/rand_distr |
 | rand_pcg | 0.10.3 | MIT OR Apache-2.0 | https://github.com/rust-random/rngs |
-| rangemap | 1.9.0 | MIT/Apache-2.0 | https://github.com/jeffparsons/rangemap |
+| rangemap | 1.10.0 | MIT/Apache-2.0 | https://github.com/jeffparsons/rangemap |
 | rav1e | 0.8.1 | BSD-2-Clause | https://github.com/xiph/rav1e/ |
 | ravif | 0.13.0 | BSD-3-Clause | https://github.com/kornelski/cavif-rs |
 | raw-window-handle | 0.6.2 | MIT OR Apache-2.0 OR Zlib | https://github.com/rust-windowing/raw-window-handle |
@@ -420,7 +420,7 @@ authoritative.
 | rust-i18n-macro | 4.2.4 | MIT | https://github.com/longbridge/rust-i18n |
 | rust-i18n-support | 4.2.4 | MIT | https://github.com/longbridge/rust-i18n |
 | rustc-demangle | 0.1.28 | MIT/Apache-2.0 | https://github.com/rust-lang/rustc-demangle |
-| rustc-hash | 2.1.4 | Apache-2.0 OR MIT | https://github.com/rust-lang/rustc-hash |
+| rustc-hash | 2.1.5 | Apache-2.0 OR MIT | https://github.com/rust-lang/rustc-hash |
 | rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/bytecodealliance/rustix |
 | rustls-pki-types | 1.16.0 | MIT OR Apache-2.0 | https://github.com/rustls/pki-types |
 | rustversion | 1.0.23 | MIT OR Apache-2.0 | https://github.com/dtolnay/rustversion |
@@ -459,7 +459,7 @@ authoritative.
 | skrifa | 0.50.0 | MIT OR Apache-2.0 | https://github.com/googlefonts/fontations |
 | slab | 0.4.12 | MIT | https://github.com/tokio-rs/slab |
 | slotmap | 1.1.1 | Zlib | https://github.com/orlp/slotmap |
-| smallvec | 1.16.6 | MIT OR Apache-2.0 | https://github.com/smallvec/smallvec |
+| smallvec | 1.16.7 | MIT OR Apache-2.0 | https://github.com/smallvec/smallvec |
 | smol | 2.0.2 | Apache-2.0 OR MIT | https://github.com/smol-rs/smol |
 | smol_str | 0.3.7 | MIT OR Apache-2.0 | https://github.com/rust-lang/rust-analyzer/tree/master/lib/smol_str |
 | spin | 0.10.1 | MIT | https://github.com/mvdnes/spin-rs.git |
@@ -493,7 +493,7 @@ authoritative.
 | toml_datetime | 0.6.11 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
 | toml_datetime | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
 | toml_edit | 0.22.27 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
-| toml_edit | 0.25.21+spec-1.1.0 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
+| toml_edit | 0.25.22+spec-1.1.0 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
 | toml_parser | 1.1.7+spec-1.1.0 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
 | toml_write | 0.1.2 | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
 | tracing | 0.1.45 | MIT | https://github.com/tokio-rs/tracing |
@@ -604,11 +604,11 @@ authoritative.
 | zerotrie | 0.2.5 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | zerovec | 0.11.9 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | zerovec-derive | 0.11.7 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
-| zlib-rs | 0.6.9 | Zlib | https://github.com/trifectatechfoundation/zlib-rs |
+| zlib-rs | 0.6.10 | Zlib | https://github.com/trifectatechfoundation/zlib-rs |
 | zmij | 1.0.23 | MIT | https://github.com/dtolnay/zmij |
-| zune-core | 0.5.4 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image |
-| zune-inflate | 0.2.54 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image/tree/main/zune-inflate |
-| zune-jpeg | 0.5.15 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg |
+| zune-core | 0.5.5 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image |
+| zune-inflate | 0.2.55 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image/tree/dev/crates/zune-inflate |
+| zune-jpeg | 0.5.17 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg |
 
 ## License texts and notices
 
@@ -619,7 +619,7 @@ components whose packaged crate does not include a license file.
 
 ### LICENSE / LICENSE-APACHE
 
-Used by: addr2line 0.27.1, aligned 0.4.3, arc-swap 1.9.5, arrayvec 0.7.9, as-slice 0.2.1, async-channel 2.5.0, async-executor 1.14.1, async-fs 2.3.0, async-io 2.6.0, async-lock 3.5.0, async-net 2.0.0, async-process 2.6.0, async-signal 0.2.15, async-task 4.8.0, atomic-waker 1.1.2, backtrace 0.3.77, base64 0.23.1, bitflags 1.3.2, bitflags 2.13.2, bitstream-io 4.10.0, blocking 1.7.0, bstr 1.14.0, bumpalo 3.20.4, cfg-if 1.0.5, concurrent-queue 2.5.0, core-foundation 0.10.1, core-foundation-sys 0.8.7, core-graphics 0.24.0, core-graphics 0.25.0, core-graphics-types 0.2.0, core-text 21.0.0, core_detect 1.0.0, crossbeam-channel 0.5.17, crossbeam-deque 0.8.8, crossbeam-epoch 0.9.21, crossbeam-utils 0.8.23, data-url 0.3.2, displaydoc 0.2.7, either 1.19.0, encoding_rs_io 0.1.8, equivalent 1.0.3, errno 0.3.15, euclid 0.22.14, event-listener 5.4.2, event-listener-strategy 0.5.4, fastrand 2.5.0, flate2 1.1.11, form_urlencoded 1.2.3, futf 0.1.5, futures-lite 2.7.0, geo 0.34.0, geo-types 0.7.21, gif 0.14.2, gimli 0.34.1, glob 0.3.4, global-hotkey 0.11.0, hash32 0.3.1, hashbrown 0.16.1, hashbrown 0.17.2, heapless 0.9.4, heck 0.5.0, html5ever 0.27.0, httparse 1.10.1, idna 1.1.0, idna_adapter 1.2.2, indexmap 2.15.0, itertools 0.11.0, itertools 0.14.0, keyboard-types 0.8.3, lazy_static 1.5.1, lock_api 0.4.14, lock_api 0.5.0, log 0.4.35, markup5ever 0.12.1, markup5ever_rcdom 0.3.0, matrixmultiply 0.3.11, muda 0.22.2, ndarray 0.17.2, num 0.4.3, num-bigint 0.4.8, num-complex 0.4.6, num-derive 0.4.2, num-integer 0.1.47, num-iter 0.1.46, num-rational 0.4.2, num-traits 0.2.19, num_cpus 1.17.0, object 0.40.0, once_cell 1.21.4, parking 2.2.1, parking_lot 0.12.5, parking_lot 0.13.0, parking_lot_core 0.10.0, parking_lot_core 0.9.12, percent-encoding 2.3.2, piper 0.2.5, png 0.18.1, polling 3.12.0, pollster 0.4.0, pollster 1.0.3, rawpointer 0.2.1, rayon 1.12.0, rayon-core 1.13.0, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12, robust 1.2.0, roxmltree 0.21.3, rustc-demangle 0.1.28, rustix 1.1.6, scopeguard 1.2.0, signal-hook-registry 1.4.9, similar 2.7.0, simplecss 0.2.2, smallvec 1.16.6, smol 2.0.2, smol_str 0.3.7, stable_deref_trait 1.2.1, string_cache 0.8.9, svgtypes 0.16.2, swash 0.2.11, tendril 0.4.3, tray-icon 0.28.0, ttf-parser 0.25.1, unicode-bidi 0.3.18, unicode-id 0.3.7, unicode-segmentation 1.14.0, unicode-vo 0.1.0, unicode-width 0.2.3, url 2.5.9, uuid 1.29.3, waker-fn 1.2.0, wasm-bindgen 0.2.130, wasm-bindgen-macro 0.2.130, wasm-bindgen-macro-support 0.2.130, wasm-bindgen-shared 0.2.130, weezl 0.1.12, xml5ever 0.18.1, yazi 0.2.2, zed-font-kit 0.14.1-zed, zed-font-kit 0.3.0, zeno 0.3.3
+Used by: addr2line 0.27.1, aligned 0.4.3, arc-swap 1.9.5, arrayvec 0.7.9, as-slice 0.2.1, async-channel 2.5.0, async-executor 1.14.1, async-fs 2.3.0, async-io 2.7.0, async-lock 3.5.0, async-net 2.0.0, async-process 2.6.0, async-signal 0.2.15, async-task 4.8.0, atomic-waker 1.1.2, backtrace 0.3.77, base64 0.23.1, bitflags 1.3.2, bitflags 2.13.2, bitstream-io 4.10.0, blocking 1.7.0, bstr 1.14.0, bumpalo 3.20.4, cfg-if 1.0.5, concurrent-queue 2.5.0, core-foundation 0.10.1, core-foundation-sys 0.8.7, core-graphics 0.24.0, core-graphics 0.25.0, core-graphics-types 0.2.0, core-text 21.0.0, core_detect 1.0.0, crossbeam-channel 0.5.17, crossbeam-deque 0.8.8, crossbeam-epoch 0.9.21, crossbeam-utils 0.8.23, data-url 0.3.2, displaydoc 0.2.7, either 1.19.0, encoding_rs_io 0.1.8, equivalent 1.0.3, errno 0.3.15, euclid 0.22.14, event-listener 5.4.2, event-listener-strategy 0.5.4, fastrand 2.5.0, flate2 1.1.11, form_urlencoded 1.2.3, futf 0.1.5, futures-lite 2.7.0, geo 0.34.0, geo-types 0.7.21, gif 0.14.2, gimli 0.34.1, glob 0.3.4, global-hotkey 0.11.0, hash32 0.3.1, hashbrown 0.16.1, hashbrown 0.17.2, heapless 0.9.4, heck 0.5.0, html5ever 0.27.0, httparse 1.10.1, idna 1.1.0, idna_adapter 1.2.2, indexmap 2.15.0, itertools 0.11.0, itertools 0.14.0, keyboard-types 0.8.3, lazy_static 1.5.1, lock_api 0.4.14, lock_api 0.5.0, log 0.4.35, markup5ever 0.12.1, markup5ever_rcdom 0.3.0, matrixmultiply 0.3.11, muda 0.22.3, ndarray 0.17.2, num 0.4.3, num-bigint 0.4.8, num-complex 0.4.6, num-derive 0.4.2, num-integer 0.1.47, num-iter 0.1.46, num-rational 0.4.2, num-traits 0.2.19, num_cpus 1.17.0, object 0.40.0, once_cell 1.21.4, parking 2.2.1, parking_lot 0.12.5, parking_lot 0.13.0, parking_lot_core 0.10.0, parking_lot_core 0.9.12, percent-encoding 2.3.2, piper 0.2.5, png 0.18.1, polling 3.12.0, pollster 0.4.0, pollster 1.0.3, rawpointer 0.2.1, rayon 1.12.0, rayon-core 1.13.0, regex 1.13.2, regex-automata 0.4.19, regex-syntax 0.8.12, robust 1.2.0, roxmltree 0.21.3, rustc-demangle 0.1.28, rustix 1.1.6, scopeguard 1.2.0, signal-hook-registry 1.4.9, similar 2.7.0, simplecss 0.2.2, smallvec 1.16.7, smol 2.0.2, smol_str 0.3.7, stable_deref_trait 1.2.1, string_cache 0.8.9, svgtypes 0.16.2, swash 0.2.11, tendril 0.4.3, tray-icon 0.28.0, ttf-parser 0.25.1, unicode-bidi 0.3.18, unicode-id 0.3.7, unicode-segmentation 1.14.0, unicode-vo 0.1.0, unicode-width 0.2.3, url 2.5.9, uuid 1.29.3, waker-fn 1.2.0, wasm-bindgen 0.2.130, wasm-bindgen-macro 0.2.130, wasm-bindgen-macro-support 0.2.130, wasm-bindgen-shared 0.2.130, weezl 0.1.12, xml5ever 0.18.1, yazi 0.2.2, zed-font-kit 0.14.1-zed, zed-font-kit 0.3.0, zeno 0.3.3
 
 <pre>
 Apache License
@@ -1086,7 +1086,7 @@ limitations under the License.
 
 ### LICENSE-MIT
 
-Used by: adler2 2.0.1, allocator-api2 0.2.22, anyhow 1.0.105, async-channel 2.5.0, async-executor 1.14.1, async-fs 2.3.0, async-io 2.6.0, async-lock 3.5.0, async-net 2.0.0, async-process 2.6.0, async-signal 0.2.15, async-task 4.8.0, atomic-waker 1.1.2, blocking 1.7.0, concurrent-queue 2.5.0, displaydoc 0.2.7, dyn-clone 1.0.20, enumn 0.1.14, event-listener 5.4.2, event-listener-strategy 0.5.4, fastrand 2.5.0, flume 0.12.0, futures-lite 2.7.0, glam 0.30.10, glam 0.31.1, glam 0.32.1, glam 0.33.12, inventory 0.3.25, itoa 1.0.19, lazy_static 1.5.1, once_cell 1.21.4, parking 2.2.1, paste 1.0.15, pastey 0.1.1, pin-project 1.2.0, pin-project-internal 1.2.0, pin-project-lite 0.2.19, piper 0.2.5, polling 3.12.0, proc-macro-crate 3.5.0, proc-macro2 1.0.107, quote 1.0.47, ref-cast 1.0.27, ref-cast-impl 1.0.27, rustc-hash 2.1.4, rustix 1.1.6, rustversion 1.0.23, semver 1.0.28, serde 1.0.230, serde-saphyr 1.3.0, serde_core 1.0.230, serde_derive 1.0.230, serde_derive_internals 0.30.0, serde_json 1.0.157, serde_repr 0.1.21, smol 2.0.2, smol_str 0.3.7, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, unicode-ident 1.0.27, utf-8 0.7.6, utf8-zero 0.8.1, waker-fn 1.2.0, zed-font-kit 0.14.1-zed, zed-font-kit 0.3.0, zmij 1.0.23
+Used by: adler2 2.0.1, allocator-api2 0.2.22, anyhow 1.0.105, async-channel 2.5.0, async-executor 1.14.1, async-fs 2.3.0, async-io 2.7.0, async-lock 3.5.0, async-net 2.0.0, async-process 2.6.0, async-signal 0.2.15, async-task 4.8.0, atomic-waker 1.1.2, blocking 1.7.0, concurrent-queue 2.5.0, displaydoc 0.2.7, dyn-clone 1.0.20, enumn 0.1.14, event-listener 5.4.2, event-listener-strategy 0.5.4, fastrand 2.5.0, flume 0.12.0, futures-lite 2.7.0, glam 0.30.10, glam 0.31.1, glam 0.32.1, glam 0.33.12, inventory 0.3.27, itoa 1.0.19, lazy_static 1.5.1, once_cell 1.21.4, parking 2.2.1, paste 1.0.15, pastey 0.1.1, pin-project 1.2.0, pin-project-internal 1.2.0, pin-project-lite 0.2.19, piper 0.2.5, polling 3.12.0, proc-macro-crate 3.5.0, proc-macro2 1.0.107, quote 1.0.47, ref-cast 1.0.27, ref-cast-impl 1.0.27, rustc-hash 2.1.5, rustix 1.1.6, rustversion 1.0.23, semver 1.0.28, serde 1.0.230, serde-saphyr 1.3.0, serde_core 1.0.230, serde_derive 1.0.230, serde_derive_internals 0.30.0, serde_json 1.0.157, serde_repr 0.1.21, smol 2.0.2, smol_str 0.3.7, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, unicode-ident 1.0.27, utf-8 0.7.6, utf8-zero 0.8.1, waker-fn 1.2.0, zed-font-kit 0.14.1-zed, zed-font-kit 0.3.0, zmij 1.0.23
 
 <pre>
 Permission is hereby granted, free of charge, to any
@@ -1245,7 +1245,7 @@ SOFTWARE.
 
 ### LICENSE-APACHE
 
-Used by: allocator-api2 0.2.22, anyhow 1.0.105, dyn-clone 1.0.20, enumn 0.1.14, inventory 0.3.25, itoa 1.0.19, libc 0.2.191, mach2 0.6.0, mach2 0.8.1, paste 1.0.15, pastey 0.1.1, proc-macro2 1.0.107, quote 1.0.47, ref-cast 1.0.27, ref-cast-impl 1.0.27, rustc-hash 2.1.4, rustversion 1.0.23, ryu 1.0.23, semver 1.0.28, serde 1.0.230, serde-saphyr 1.3.0, serde_core 1.0.230, serde_derive 1.0.230, serde_derive_internals 0.30.0, serde_json 1.0.157, serde_repr 0.1.21, serde_urlencoded 0.7.1, sif-itree 0.4.1, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, unicode-ident 1.0.27, utf-8 0.7.6, utf8-zero 0.8.1
+Used by: allocator-api2 0.2.22, anyhow 1.0.105, dyn-clone 1.0.20, enumn 0.1.14, inventory 0.3.27, itoa 1.0.19, libc 0.2.192, mach2 0.6.0, mach2 0.8.1, paste 1.0.15, pastey 0.1.1, proc-macro2 1.0.107, quote 1.0.47, ref-cast 1.0.27, ref-cast-impl 1.0.27, rustc-hash 2.1.5, rustversion 1.0.23, ryu 1.0.23, semver 1.0.28, serde 1.0.230, serde-saphyr 1.3.0, serde_core 1.0.230, serde_derive 1.0.230, serde_derive_internals 0.30.0, serde_json 1.0.157, serde_repr 0.1.21, serde_urlencoded 0.7.1, sif-itree 0.4.1, syn 2.0.119, syn 3.0.10, thiserror 2.0.21, thiserror-impl 2.0.21, unicode-ident 1.0.27, utf-8 0.7.6, utf8-zero 0.8.1
 
 <pre>
 Apache License
@@ -1428,7 +1428,7 @@ END OF TERMS AND CONDITIONS
 
 ### LICENSE-APACHE
 
-Used by: annotate-snippets 0.12.18, toml_datetime 1.1.3+spec-1.1.0, toml_edit 0.25.21+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0
+Used by: annotate-snippets 0.12.18, toml_datetime 1.1.3+spec-1.1.0, toml_edit 0.25.22+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0
 
 <pre>
 Apache License
@@ -1636,7 +1636,7 @@ Apache License
 
 ### LICENSE-MIT
 
-Used by: annotate-snippets 0.12.18, anstyle 1.0.15, serde_spanned 0.6.9, toml 0.8.23, toml_datetime 0.6.11, toml_datetime 1.1.3+spec-1.1.0, toml_edit 0.22.27, toml_edit 0.25.21+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0, toml_write 0.1.2
+Used by: annotate-snippets 0.12.18, anstyle 1.0.15, serde_spanned 0.6.9, toml 0.8.23, toml_datetime 0.6.11, toml_datetime 1.1.3+spec-1.1.0, toml_edit 0.22.27, toml_edit 0.25.22+spec-1.1.0, toml_parser 1.1.7+spec-1.1.0, toml_write 0.1.2
 
 <pre>
 Copyright (c) Individual contributors
@@ -1662,7 +1662,7 @@ SOFTWARE.
 
 ### LICENSE / LICENSE-APACHE
 
-Used by: anstyle 1.0.15, bit_field 0.10.4, crc32fast 1.5.6, ctor 1.0.14, dpi 0.1.2, float-ord 0.3.2, foreign-types 0.5.0, foreign-types-macros 0.2.4, foreign-types-shared 0.3.1, link-section 0.19.4, linktime-proc-macro 0.2.3, native-tls 0.2.18, no_std_io2 0.9.4, quick-error 2.0.1, serde_spanned 0.6.9, toml 0.8.23, toml_datetime 0.6.11, toml_edit 0.22.27, toml_write 0.1.2, winapi 0.3.9
+Used by: anstyle 1.0.15, bit_field 0.10.4, crc32fast 1.5.6, ctor 1.0.15, dpi 0.1.2, float-ord 0.3.2, foreign-types 0.5.0, foreign-types-macros 0.2.4, foreign-types-shared 0.3.1, link-section 0.19.5, linktime-proc-macro 0.2.3, native-tls 0.2.18, no_std_io2 0.9.4, quick-error 2.0.1, serde_spanned 0.6.9, toml 0.8.23, toml_datetime 0.6.11, toml_edit 0.22.27, toml_write 0.1.2, winapi 0.3.9
 
 <pre>
 Apache License
@@ -1870,7 +1870,7 @@ Apache License
 
 ### LICENSE / LICENSE-APACHE / LICENSE-APACHE.md / LICENSE-APACHE.txt
 
-Used by: approx 0.5.1, encoding_rs 0.8.44, flume 0.12.0, imgref 1.12.3, kurbo 0.13.1, multiversion 0.8.1, multiversion-macros 0.8.1, multiversion_no_op 1.0.0, nohash-hasher 0.2.0, ntapi 0.4.3, ort 2.0.0-rc.15, ort-sys 2.0.0-rc.15, polycool 0.4.0, rxing-one-d-proc-derive 0.9.2, self_cell 1.3.0, siphasher 1.0.5, static_assertions 1.1.0, sys-locale 0.3.2, target-features 0.1.6, tinyvec 1.13.3, unicode-linebreak 0.1.5, ureq 3.6.0, ureq-proto 0.7.2, utf8_iter 1.1.0, utf_types 1.0.0, zeroize 1.9.2, zeroize_derive 1.5.0, zune-core 0.5.4, zune-jpeg 0.5.15
+Used by: approx 0.5.1, encoding_rs 0.8.44, flume 0.12.0, imgref 1.12.3, kurbo 0.13.2, multiversion 0.8.1, multiversion-macros 0.8.1, multiversion_no_op 1.0.0, nohash-hasher 0.2.0, ntapi 0.4.3, ort 2.0.0-rc.15, ort-sys 2.0.0-rc.15, polycool 0.4.0, rxing-one-d-proc-derive 0.9.2, self_cell 1.3.0, siphasher 1.0.5, static_assertions 1.1.0, sys-locale 0.3.2, target-features 0.1.6, tinyvec 1.13.3, unicode-linebreak 0.1.5, ureq 3.6.0, ureq-proto 0.7.2, utf8_iter 1.1.0, utf_types 1.0.0, zeroize 1.9.2, zeroize_derive 1.5.0, zune-core 0.5.5, zune-inflate 0.2.55, zune-jpeg 0.5.17
 
 <pre>
 Apache License
@@ -2443,7 +2443,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### LICENSE
 
-Used by: base62 2.2.6
+Used by: base62 2.3.0
 
 <pre>
 Copyright (c) 2015 François Bernier
@@ -4395,7 +4395,7 @@ limitations under the License.
 
 ### LICENSE-MIT / LICENSE-MIT.md
 
-Used by: ctor 1.0.14, link-section 0.19.4, linktime-proc-macro 0.2.3, tinyvec 1.13.3
+Used by: ctor 1.0.15, link-section 0.19.5, linktime-proc-macro 0.2.3, tinyvec 1.13.3
 
 <pre>
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
@@ -6984,7 +6984,7 @@ limitations under the License.
 
 ### LICENSE-MIT
 
-Used by: global-hotkey 0.11.0, muda 0.22.2, tray-icon 0.28.0
+Used by: global-hotkey 0.11.0, muda 0.22.3, tray-icon 0.28.0
 
 <pre>
 MIT License
@@ -7293,7 +7293,7 @@ Apache License
 
 ### LICENSE-APACHE
 
-Used by: gpui-base 1.0.0, gpui-component 1.0.0, gpui-component-macros 1.0.0
+Used by: gpui-base 1.1.0, gpui-component 1.1.0, gpui-component-macros 1.1.0
 
 <pre>
 Copyright 2024 - 2026 Longbridge <https://longbridge.com>
@@ -7491,7 +7491,7 @@ END OF TERMS AND CONDITIONS
 
 ### LICENSE
 
-Used by: gpui-fast 0.1.23, gpui-fast-apple 0.1.23, gpui-fast-d3d11 0.1.23, gpui-fast-macos 0.1.23, gpui-fast-macros 0.1.23, gpui-fast-platform 0.1.23, gpui-fast-scheduler 0.1.23, gpui-fast-windows 0.1.23
+Used by: gpui-fast 0.1.24, gpui-fast-apple 0.1.24, gpui-fast-d3d11 0.1.24, gpui-fast-macos 0.1.24, gpui-fast-macros 0.1.24, gpui-fast-platform 0.1.24, gpui-fast-scheduler 0.1.24, gpui-fast-windows 0.1.24
 
 <pre>
 Copyright 2022 - 2025 Zed Industries, Inc.
@@ -7704,7 +7704,7 @@ Apache License
 
 ### LICENSE-LUCIDE
 
-Used by: gpui-kit-assets 1.0.0
+Used by: gpui-kit-assets 1.1.0
 
 <pre>
 ISC License
@@ -8688,7 +8688,7 @@ THE SOFTWARE.
 
 ### LICENSE-MIT
 
-Used by: kurbo 0.13.1, polycool 0.4.0
+Used by: kurbo 0.13.2, polycool 0.4.0
 
 <pre>
 Copyright (c) 2018 Raph Levien
@@ -8753,7 +8753,7 @@ USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### LICENSE-MIT
 
-Used by: libc 0.2.191
+Used by: libc 0.2.192
 
 <pre>
 Copyright (c) The Rust Project Developers
@@ -9871,7 +9871,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### LICENSE.spdx
 
-Used by: muda 0.22.2
+Used by: muda 0.22.3
 
 <pre>
 SPDXVersion: SPDX-2.1
@@ -10796,7 +10796,7 @@ https://github.com/nvzqz/fruity/blob/320efcf715c2c5fbd2f3084f671f2be2e03a6f2b/LI
 
 ### LICENSE-CC0
 
-Used by: notify 9.0.0
+Used by: notify 9.0.1
 
 <pre>
 Creative Commons CC0 1.0 Universal
@@ -12783,7 +12783,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### LICENSE-APACHE
 
-Used by: rangemap 1.9.0
+Used by: rangemap 1.10.0
 
 <pre>
 Apache License
@@ -12980,7 +12980,7 @@ Apache License
 
 ### LICENSE-MIT
 
-Used by: rangemap 1.9.0
+Used by: rangemap 1.10.0
 
 <pre>
 Copyright 2019 Jeffrey Parsons
@@ -15298,7 +15298,7 @@ the following restrictions:
 
 ### LICENSE-MIT
 
-Used by: smallvec 1.16.6
+Used by: smallvec 1.16.7
 
 <pre>
 Copyright (c) 2018 The Servo Project Developers
@@ -17932,7 +17932,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### LICENSE
 
-Used by: zlib-rs 0.6.9
+Used by: zlib-rs 0.6.10
 
 <pre>
 (C) 2024 Trifecta Tech Foundation 
@@ -17958,7 +17958,7 @@ freely, subject to the following restrictions:
 
 ### LICENSE-MIT
 
-Used by: zune-core 0.5.4, zune-jpeg 0.5.15
+Used by: zune-core 0.5.5, zune-inflate 0.2.55, zune-jpeg 0.5.17
 
 <pre>
 MIT License
@@ -17986,7 +17986,7 @@ SOFTWARE.
 
 ### LICENSE-ZLIB
 
-Used by: zune-core 0.5.4, zune-jpeg 0.5.15
+Used by: zune-core 0.5.5, zune-inflate 0.2.55, zune-jpeg 0.5.17
 
 <pre>
 zlib License
@@ -18031,10 +18031,10 @@ are included in the next section.
 | block2 | 0.5.1 | MIT | https://github.com/madsmtm/objc2 |
 | block2 | 0.6.2 | MIT | https://github.com/madsmtm/objc2 |
 | dispatch2 | 0.3.1 | Zlib OR Apache-2.0 OR MIT | https://github.com/madsmtm/objc2 |
-| gpui-kit | 1.0.0 | Apache-2.0 | https://github.com/longbridge/gpui-kit |
+| gpui-kit | 1.1.0 | Apache-2.0 | https://github.com/longbridge/gpui-kit |
 | harfrust | 0.5.2 | MIT | https://github.com/harfbuzz/harfrust |
 | i_key_sort | 0.12.0 | MIT | https://github.com/iShape-Rust/iKeySort |
-| i_overlay | 9.3.0 | MIT OR Apache-2.0 | https://github.com/iShape-Rust/iOverlay |
+| i_overlay | 9.4.0 | MIT OR Apache-2.0 | https://github.com/iShape-Rust/iOverlay |
 | lyon_geom | 1.0.20 | MIT OR Apache-2.0 | https://github.com/nical/lyon |
 | lyon_path | 1.0.19 | MIT OR Apache-2.0 | https://github.com/nical/lyon |
 | mac | 0.1.1 | MIT/Apache-2.0 | https://github.com/reem/rust-mac.git |
@@ -18083,7 +18083,6 @@ are included in the next section.
 | seahash | 4.1.0 | MIT | https://gitlab.redox-os.org/redox-os/seahash |
 | svg_fmt | 0.4.5 | MIT/Apache-2.0 | https://github.com/nical/rust_debug |
 | taffy | 0.16.1 | MIT | https://github.com/DioxusLabs/taffy |
-| zune-inflate | 0.2.54 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image/tree/main/zune-inflate |
 
 ## Standard license texts
 
