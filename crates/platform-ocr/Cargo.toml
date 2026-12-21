@@ -13,8 +13,9 @@ image = { version = "0.25.10", default-features = false, features = ["png"] }
 rqrr = "0.11.0"
 rxing = { version = "0.9.4", default-features = false, features = [
     "decoders",
-    "no_character_set_support",
+    "encoding_rs",
     "oned",
+    "qrcode",
 ] }
 thiserror.workspace = true
 
@@ -22,7 +23,7 @@ thiserror.workspace = true
 rxing = { version = "0.9.4", default-features = false, features = [
     "decoders",
     "encoders",
-    "no_character_set_support",
+    "encoding_rs",
     "oned",
     "qrcode",
 ] }

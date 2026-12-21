@@ -38,39 +38,111 @@ fn gray_image(frame: &RgbaFrame) -> image::GrayImage {
 
 fn decode_qr(gray: &image::GrayImage) -> Vec<OcrCode> {
     let long_edge = gray.width().max(gray.height());
-    let scan = if long_edge > QR_MAX_EDGE {
+    let scan: std::borrow::Cow<'_, image::GrayImage> = if long_edge > QR_MAX_EDGE {
         let scale = QR_MAX_EDGE as f32 / long_edge as f32;
-        image::imageops::resize(
+        std::borrow::Cow::Owned(image::imageops::resize(
             gray,
             ((gray.width() as f32 * scale).round() as u32).max(1),
             ((gray.height() as f32 * scale).round() as u32).max(1),
             image::imageops::FilterType::Triangle,
-        )
+        ))
     } else {
-        gray.clone()
+        std::borrow::Cow::Borrowed(gray)
     };
 
+    let mut codes = decode_qr_rqrr(scan.as_ref(), gray.width(), gray.height());
+    if codes.is_empty() {
+        codes = decode_qr_rxing(scan.as_ref());
+        let scale_x = gray.width() as f32 / scan.width() as f32;
+        let scale_y = gray.height() as f32 / scan.height() as f32;
+        for code in &mut codes {
+            code.rect = scale_rect(code.rect, scale_x, scale_y, gray.width(), gray.height());
+        }
+    }
+    codes
+}
+
+fn decode_qr_rqrr(scan: &image::GrayImage, width: u32, height: u32) -> Vec<OcrCode> {
     let scan_width = scan.width();
     let scan_height = scan.height();
-    let mut prepared = rqrr::PreparedImage::prepare(scan);
+    let mut prepared = rqrr::PreparedImage::prepare(scan.clone());
     let mut codes: Vec<OcrCode> = Vec::new();
     for grid in prepared.detect_grids() {
         if let Ok((_, content)) = grid.decode()
             && !content.is_empty()
         {
-            let rect = qr_rect(
-                grid.bounds,
-                scan_width,
-                scan_height,
-                gray.width(),
-                gray.height(),
-            );
+            let rect = qr_rect(grid.bounds, scan_width, scan_height, width, height);
             if !codes.iter().any(|code| rects_overlap(code.rect, rect)) {
                 codes.push(OcrCode { content, rect });
             }
         }
     }
     codes
+}
+
+fn decode_qr_rxing(gray: &image::GrayImage) -> Vec<OcrCode> {
+    use rxing::common::HybridBinarizer;
+    use rxing::{BarcodeFormat, BinaryBitmap, DecodeHints, MultiFormatReader, Reader as _};
+
+    let width = gray.width();
+    let height = gray.height();
+    if width == 0 || height == 0 {
+        return Vec::new();
+    }
+    let hints = DecodeHints {
+        PossibleFormats: Some([BarcodeFormat::QR_CODE].into_iter().collect()),
+        TryHarder: Some(true),
+        ..Default::default()
+    };
+    let Ok(source) = rxing::Luma8Source::new_with_slice(gray.as_raw(), width, height) else {
+        return Vec::new();
+    };
+    let mut bitmap = BinaryBitmap::new(HybridBinarizer::new(source));
+    let mut reader = MultiFormatReader::default();
+    let Ok(result) = reader.decode_with_hints(&mut bitmap, &hints) else {
+        return Vec::new();
+    };
+    let content = result.getText().trim().to_owned();
+    if content.is_empty() {
+        return Vec::new();
+    }
+    let Some(rect) = qr_points_rect(result.getPoints(), width, height) else {
+        return Vec::new();
+    };
+    vec![OcrCode { content, rect }]
+}
+
+fn qr_points_rect(points: &[rxing::Point], width: u32, height: u32) -> Option<PhysicalRect> {
+    let max_x = width as f32;
+    let max_y = height as f32;
+    let mut left = f32::MAX;
+    let mut top = f32::MAX;
+    let mut right = f32::MIN;
+    let mut bottom = f32::MIN;
+    for point in points {
+        if !point.x.is_finite() || !point.y.is_finite() {
+            continue;
+        }
+        let x = point.x.clamp(0.0, max_x);
+        let y = point.y.clamp(0.0, max_y);
+        left = left.min(x);
+        top = top.min(y);
+        right = right.max(x);
+        bottom = bottom.max(y);
+    }
+    if left >= right || top >= bottom {
+        return None;
+    }
+    let left = left.floor() as i32;
+    let top = top.floor() as i32;
+    let right = (right.ceil() as i32).min(width as i32);
+    let bottom = (bottom.ceil() as i32).min(height as i32);
+    Some(PhysicalRect::new(
+        left,
+        top,
+        (right - left).max(1) as u32,
+        (bottom - top).max(1) as u32,
+    ))
 }
 
 fn decode_barcodes(gray: &image::GrayImage) -> Vec<OcrCode> {
@@ -999,5 +1071,55 @@ mod tests {
             qr_rect(bounds, 100, 100, 400, 200),
             PhysicalRect::new(104, 20, 256, 128)
         );
+    }
+
+    fn degraded_qr_gray(content: &str) -> (image::GrayImage, u32, u32, u32, u32) {
+        let matrix = render_matrix(content, rxing::BarcodeFormat::QR_CODE, 156, 156);
+        let margin = 24u32;
+        let width = matrix.width + margin * 2;
+        let height = matrix.height + margin * 2;
+        let mut gray = image::GrayImage::from_pixel(width, height, image::Luma([150]));
+        for y in 0..matrix.height {
+            for x in 0..matrix.width {
+                let value = if matrix.bits[(y * matrix.width + x) as usize] {
+                    25
+                } else {
+                    150
+                };
+                gray.put_pixel(margin + x, margin + y, image::Luma([value]));
+            }
+        }
+        let (min_x, min_y, max_x, max_y) = black_bounds(&matrix);
+        (
+            image::imageops::blur(&gray, 0.9),
+            margin + min_x,
+            margin + min_y,
+            margin + max_x + 1,
+            margin + max_y + 1,
+        )
+    }
+
+    #[test]
+    fn degraded_qr_falls_back_to_rxing() {
+        let content = "https://www.cloud-print.com.cn/prod-api/code?iemi=866538079213940";
+        let (gray, left, top, right, bottom) = degraded_qr_gray(content);
+        assert!(decode_qr_rqrr(&gray, gray.width(), gray.height()).is_empty());
+        let codes = decode_qr(&gray);
+        assert_eq!(codes.len(), 1, "codes: {codes:?}");
+        assert_eq!(codes[0].content, content);
+        let rect = codes[0].rect;
+        assert!((i64::from(rect.origin.x) - i64::from(left)).abs() <= 4);
+        assert!((i64::from(rect.origin.y) - i64::from(top)).abs() <= 4);
+        assert!((rect.right() - i64::from(right)).abs() <= 4);
+        assert!((rect.bottom() - i64::from(bottom)).abs() <= 4);
+    }
+
+    #[test]
+    fn rxing_qr_fallback_decodes_non_ascii_content() {
+        let content = "https://example.com/caf\u{e9}/menu?q=1";
+        let (gray, _, _, _, _) = degraded_qr_gray(content);
+        let codes = decode_qr_rxing(&gray);
+        assert_eq!(codes.len(), 1, "codes: {codes:?}");
+        assert_eq!(codes[0].content, content);
     }
 }
