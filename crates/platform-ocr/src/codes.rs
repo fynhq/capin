@@ -3,6 +3,7 @@ use core_types::{PhysicalRect, RgbaFrame};
 use crate::OcrCode;
 
 const QR_MAX_EDGE: u32 = 2048;
+const QR_RETRY_BLUR_SIGMA: f32 = 0.8;
 const BARCODE_MAX_PIXELS: u64 = 16_000_000;
 const BARCODE_MAX_EXTENT: u32 = 512;
 const BARCODE_MIN_TRANSITIONS: u32 = 8;
@@ -50,14 +51,19 @@ fn decode_qr(gray: &image::GrayImage) -> Vec<OcrCode> {
         std::borrow::Cow::Borrowed(gray)
     };
 
-    let mut codes = decode_qr_rqrr(scan.as_ref(), gray.width(), gray.height());
+    let codes = decode_qr_rqrr(scan.as_ref(), gray.width(), gray.height());
+    if !codes.is_empty() {
+        return codes;
+    }
+    let mut codes = decode_qr_rxing(scan.as_ref());
     if codes.is_empty() {
-        codes = decode_qr_rxing(scan.as_ref());
-        let scale_x = gray.width() as f32 / scan.width() as f32;
-        let scale_y = gray.height() as f32 / scan.height() as f32;
-        for code in &mut codes {
-            code.rect = scale_rect(code.rect, scale_x, scale_y, gray.width(), gray.height());
-        }
+        let softened = image::imageops::blur(scan.as_ref(), QR_RETRY_BLUR_SIGMA);
+        codes = decode_qr_rxing(&softened);
+    }
+    let scale_x = gray.width() as f32 / scan.width() as f32;
+    let scale_y = gray.height() as f32 / scan.height() as f32;
+    for code in &mut codes {
+        code.rect = scale_rect(code.rect, scale_x, scale_y, gray.width(), gray.height());
     }
     codes
 }
@@ -1112,6 +1118,55 @@ mod tests {
         assert!((i64::from(rect.origin.y) - i64::from(top)).abs() <= 4);
         assert!((rect.right() - i64::from(right)).abs() <= 4);
         assert!((rect.bottom() - i64::from(bottom)).abs() <= 4);
+    }
+
+    #[test]
+    fn soft_low_contrast_qr_decodes_after_blur_retry() {
+        let content = "https://waybill.example.com/user/wechat/100001/?uid=860000000000001&shareCode=1001&userVerified=true";
+        let (frame, left, top, right, bottom) = soft_low_contrast_qr_frame(content);
+        let gray = gray_image(&frame);
+        assert!(decode_qr_rqrr(&gray, gray.width(), gray.height()).is_empty());
+        assert!(decode_qr_rxing(&gray).is_empty());
+        let codes = decode_qr(&gray);
+        assert_eq!(codes.len(), 1, "codes: {codes:?}");
+        assert_eq!(codes[0].content, content);
+        let rect = codes[0].rect;
+        assert!((i64::from(rect.origin.x) - i64::from(left)).abs() <= 4);
+        assert!((i64::from(rect.origin.y) - i64::from(top)).abs() <= 4);
+        assert!((rect.right() - i64::from(right)).abs() <= 4);
+        assert!((rect.bottom() - i64::from(bottom)).abs() <= 4);
+    }
+
+    fn soft_low_contrast_qr_frame(content: &str) -> (RgbaFrame, u32, u32, u32, u32) {
+        let matrix = render_matrix(content, rxing::BarcodeFormat::QR_CODE, 212, 212);
+        let margin = 40u32;
+        let width = matrix.width + margin * 2;
+        let height = matrix.height + margin * 2;
+        let mut pixels = vec![0u8; (width * height * 4) as usize];
+        for y in 0..height {
+            for x in 0..width {
+                let dark = x >= margin
+                    && y >= margin
+                    && x < margin + matrix.width
+                    && y < margin + matrix.height
+                    && matrix.bits[((y - margin) * matrix.width + (x - margin)) as usize];
+                let base = if dark { 90i32 } else { 150 };
+                let hash = (x.wrapping_mul(73_856_093) ^ y.wrapping_mul(19_349_663))
+                    .wrapping_mul(2_654_435_761);
+                let noise = (hash >> 24) as i32 % 61 - 30;
+                let value = (base + noise).clamp(0, 255) as u8;
+                let offset = ((y * width + x) * 4) as usize;
+                pixels[offset..offset + 4].copy_from_slice(&[value, value, value, 255]);
+            }
+        }
+        let (min_x, min_y, max_x, max_y) = black_bounds(&matrix);
+        (
+            frame_from_canvas(width, height, pixels),
+            margin + min_x,
+            margin + min_y,
+            margin + max_x + 1,
+            margin + max_y + 1,
+        )
     }
 
     #[test]
