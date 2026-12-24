@@ -19,8 +19,8 @@ mod idle_release {
     static LAST_OCR_MS: AtomicU64 = AtomicU64::new(0);
     static RELEASE_WATCH: OnceLock<()> = OnceLock::new();
 
-    const OCR_IDLE_RELEASE: Duration = Duration::from_secs(300);
-    const OCR_RELEASE_CHECK: Duration = Duration::from_secs(30);
+    const OCR_IDLE_RELEASE: Duration = Duration::from_secs(60);
+    const OCR_RELEASE_CHECK: Duration = Duration::from_secs(5);
 
     fn now_ms() -> u64 {
         SystemTime::now()
@@ -43,6 +43,7 @@ mod idle_release {
                             && platform_ocr::release_idle_engine()
                         {
                             log_debug!("ocr", "released idle engine");
+                            crate::windows::schedule_memory_trim();
                         }
                     }
                 });

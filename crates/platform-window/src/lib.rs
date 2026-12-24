@@ -57,6 +57,10 @@ pub fn trim_working_set() {
     {
         windows::trim_working_set();
     }
+    #[cfg(target_os = "macos")]
+    {
+        macos::trim_working_set();
+    }
 }
 
 pub fn hold_instance_mutex(name: &str) -> bool {

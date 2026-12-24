@@ -33,6 +33,16 @@ pub(super) fn backdrop_supported(_material: BackdropMaterial) -> bool {
     true
 }
 
+pub(super) fn trim_working_set() {
+    unsafe extern "C" {
+        fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
+    }
+    // SAFETY: a null zone selects the default allocator zone and the call only releases free pages.
+    unsafe {
+        let _ = malloc_zone_pressure_relief(std::ptr::null_mut(), 0);
+    }
+}
+
 pub(super) fn pictures_dir() -> Option<PathBuf> {
     home_dir().map(|home| home.join("Pictures"))
 }
@@ -381,8 +391,7 @@ define_class!(
 impl MenuTarget {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm);
-        // SAFETY: MenuTarget does not override init; this dispatches to
-        // NSObject's init.
+        // SAFETY: MenuTarget does not override init; this dispatches to NSObject's init.
         unsafe { msg_send![this, init] }
     }
 }

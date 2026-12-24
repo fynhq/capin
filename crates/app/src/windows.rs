@@ -78,13 +78,21 @@ fn close_matching(
 }
 
 pub(crate) fn schedule_memory_trim() {
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
         use std::sync::atomic::{AtomicU64, Ordering};
+        const PROMPT_TRIM_MS: u64 = 300;
+        const FINAL_TRIM_MS: u64 = 3_000;
         static GENERATION: AtomicU64 = AtomicU64::new(0);
         let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
         std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_secs(3));
+            std::thread::sleep(std::time::Duration::from_millis(PROMPT_TRIM_MS));
+            if GENERATION.load(Ordering::SeqCst) == generation {
+                platform_window::trim_working_set();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(
+                FINAL_TRIM_MS - PROMPT_TRIM_MS,
+            ));
             if GENERATION.load(Ordering::SeqCst) == generation {
                 platform_window::trim_working_set();
             }
