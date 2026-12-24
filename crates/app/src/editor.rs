@@ -1,6 +1,6 @@
 use std::{ops::Range, sync::Arc, time::Duration};
 
-use core_annotate::{AnnotationDocument, AnnotationStyle, Shape, TextAlignment, rasterize};
+use core_annotate::{AnnotationDocument, AnnotationStyle, Shape, TextAlignment};
 use core_capture::CaptureTarget;
 use core_types::{
     CaptureRegion, MonitorId, PhysicalPoint, PhysicalRect, PhysicalSize, RgbaFrame,

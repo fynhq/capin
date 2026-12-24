@@ -10,6 +10,6 @@ pub use document::{
 pub use outline::{OutlinePoint, stroke_outline};
 pub use raster::{
     BlurPreview, RasterError, badge_foreground, blur_frame_region, blur_previews,
-    measure_text_height, rasterize, warmup_text_engine,
+    measure_text_height, rasterize, rasterize_cow, warmup_text_engine,
 };
 pub use spotlight::spotlight_dim_frame;

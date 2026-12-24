@@ -1101,14 +1101,17 @@ impl PinView {
         });
         if let Some(state) = edit_state
             && let Some(base) = state.base_frame()
-            && let Ok(raw) = core_annotate::rasterize(&state.document, &base)
+            && let Ok(raw) = core_annotate::rasterize_cow(&state.document, &base)
         {
             let frame = if state.effects.active() {
-                state.effects.apply(raw, state.effects_scale)
+                Arc::new(state.effects.apply(raw.into_owned(), state.effects_scale))
             } else {
-                raw
+                match raw {
+                    std::borrow::Cow::Borrowed(_) => base,
+                    std::borrow::Cow::Owned(frame) => Arc::new(frame),
+                }
             };
-            return Some(Arc::new(frame));
+            return Some(frame);
         }
         let frame = self.frame_for_action()?;
         let padding = self.export_padding();

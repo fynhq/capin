@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::sync::Mutex;
 
 use core_types::{
@@ -30,6 +31,13 @@ pub fn rasterize(
     document: &AnnotationDocument,
     frame: &RgbaFrame,
 ) -> Result<RgbaFrame, RasterError> {
+    Ok(rasterize_cow(document, frame)?.into_owned())
+}
+
+pub fn rasterize_cow<'a>(
+    document: &AnnotationDocument,
+    frame: &'a RgbaFrame,
+) -> Result<Cow<'a, RgbaFrame>, RasterError> {
     let expected = document.image_size();
     let actual = PhysicalSize::new(frame.width(), frame.height());
     if expected != actual {
@@ -37,7 +45,7 @@ pub fn rasterize(
     }
 
     if document.objects().is_empty() {
-        return Ok(frame.clone());
+        return Ok(Cow::Borrowed(frame));
     }
 
     let mut pixels = frame.packed_pixels().into_owned();
@@ -72,11 +80,11 @@ pub fn rasterize(
 
     let mut pixels = pixmap.take();
     core_types::unpremultiply_rgba(&mut pixels);
-    Ok(RgbaFrame::from_pixels(
+    Ok(Cow::Owned(RgbaFrame::from_pixels(
         expected.width,
         expected.height,
         pixels,
-    )?)
+    )?))
 }
 
 fn draw_annotation(pixmap: &mut Pixmap, annotation: &Annotation) -> Result<(), RasterError> {
@@ -857,6 +865,15 @@ mod tests {
         let document = document(4, 2);
         let output = rasterize(&document, &frame).unwrap();
         assert_eq!(output.pixels(), frame.pixels());
+    }
+
+    #[test]
+    fn rasterize_cow_borrows_the_source_frame_without_objects() {
+        let frame = RgbaFrame::from_pixels(4, 2, (0..32).collect()).unwrap();
+        let document = document(4, 2);
+        let output = rasterize_cow(&document, &frame).unwrap();
+        assert!(matches!(output, Cow::Borrowed(_)));
+        assert_eq!(output.as_ref(), &frame);
     }
 
     #[test]

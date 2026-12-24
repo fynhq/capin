@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+use std::sync::Arc;
 use std::time::Instant;
 
 use core_capture::CaptureTarget;
@@ -74,7 +76,7 @@ pub(super) enum RenderMode {
 
 pub(super) struct Rendered {
     pub(super) document: AnnotationDocument,
-    pub(super) standard: Option<RgbaFrame>,
+    pub(super) standard: Option<Arc<RgbaFrame>>,
     pub(super) pin: Option<RgbaFrame>,
     pub(super) hash: Option<u64>,
     pub(super) history: Option<Vec<u8>>,
@@ -117,7 +119,7 @@ pub(super) fn render(
     };
     let region_pin = inputs.region_pin;
     let document = inputs.document;
-    let raw = rasterize(&document, &inputs.frame)?;
+    let raw = core_annotate::rasterize_cow(&document, &inputs.frame)?;
     let export = if effects_active && mode != RenderMode::PinOnly {
         Some(inputs.effects.apply_ref(&raw, scale))
     } else {
@@ -131,13 +133,22 @@ pub(super) fn render(
         None
     };
     let (standard, pin) = match mode {
-        RenderMode::Standard => (Some(export.unwrap_or(raw)), None),
+        RenderMode::Standard => {
+            let standard = match export {
+                Some(export) => Arc::new(export),
+                None => match raw {
+                    Cow::Borrowed(_) => Arc::clone(&inputs.frame),
+                    Cow::Owned(frame) => Arc::new(frame),
+                },
+            };
+            (Some(standard), None)
+        }
         RenderMode::PinOnly => (
             None,
             Some(if pin_effects.active() {
-                pin_effects.apply(raw, scale)
+                pin_effects.apply(raw.into_owned(), scale)
             } else {
-                raw
+                raw.into_owned()
             }),
         ),
         RenderMode::Both => {
@@ -149,16 +160,16 @@ pub(super) fn render(
                 export => {
                     drop(export);
                     if pin_effects.active() {
-                        pin_effects.apply(raw, scale)
+                        pin_effects.apply(raw.into_owned(), scale)
                     } else {
-                        raw
+                        raw.into_owned()
                     }
                 }
             };
             (None, Some(pin))
         }
     };
-    let (width, height) = match pin.as_ref().or(standard.as_ref()) {
+    let (width, height) = match pin.as_ref().or(standard.as_deref()) {
         Some(frame) => (frame.width(), frame.height()),
         None => (0, 0),
     };
@@ -230,6 +241,15 @@ mod tests {
         assert!(rendered.pin.is_none());
         assert!(rendered.hash.is_some());
         assert!(rendered.history.is_none());
+    }
+
+    #[test]
+    fn standard_mode_reuses_the_source_frame_without_annotations_or_effects() {
+        let source = inputs(RegionEffects::default(), RegionEffects::default());
+        let frame = Arc::clone(&source.frame);
+        let rendered = render(source, RenderMode::Standard).unwrap();
+        let standard = rendered.standard.expect("standard render output");
+        assert!(Arc::ptr_eq(&frame, &standard));
     }
 
     #[test]

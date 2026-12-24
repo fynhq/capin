@@ -1,10 +1,11 @@
+use std::sync::Arc;
 use std::time::Instant;
 
 use super::export_pipeline::{RenderMode, Rendered};
 use super::*;
 
 struct PreparedExport {
-    output: Option<RgbaFrame>,
+    output: Option<Arc<RgbaFrame>>,
     bytes: Option<Vec<u8>>,
     path: Option<std::path::PathBuf>,
     hash: u64,

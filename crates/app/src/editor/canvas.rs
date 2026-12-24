@@ -436,12 +436,12 @@ impl EditorView {
         }
         self.commit_text(cx);
         let language = settings_state::get().language;
-        let Ok(output) = rasterize(&self.document, &self.frame) else {
+        let Ok(output) = core_annotate::rasterize_cow(&self.document, &self.frame) else {
             self.show_status(t(language, "editor.export_failed").to_owned(), cx);
             return;
         };
-        self.push_canvas_snapshot();
         let rotated = output.rotated_cw();
+        self.push_canvas_snapshot();
         self.replace_canvas(rotated, cx);
         self.show_status(t(language, "editor.rotated").to_owned(), cx);
     }
@@ -452,12 +452,12 @@ impl EditorView {
         }
         self.commit_text(cx);
         let language = settings_state::get().language;
-        let Ok(output) = rasterize(&self.document, &self.frame) else {
+        let Ok(output) = core_annotate::rasterize_cow(&self.document, &self.frame) else {
             self.show_status(t(language, "editor.export_failed").to_owned(), cx);
             return;
         };
-        self.push_canvas_snapshot();
         let flipped = output.flipped(horizontal);
+        self.push_canvas_snapshot();
         self.replace_canvas(flipped, cx);
         self.show_status(
             t(
