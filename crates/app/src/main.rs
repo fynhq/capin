@@ -45,6 +45,13 @@ mod windows;
 use logging::{log_error, log_info, log_warn};
 
 fn main() {
+    #[cfg(target_os = "macos")]
+    if std::env::args_os().skip(1).any(|argument| {
+        argument.as_os_str() == std::ffi::OsStr::new(platform_ocr::VISION_WORKER_ARG)
+    }) {
+        platform_ocr::run_vision_worker();
+        return;
+    }
     logging::init();
     log_info!(
         "app",

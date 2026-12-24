@@ -58,6 +58,13 @@ mod codes;
 mod table;
 pub use table::{OcrTable, OcrTableCell};
 
+pub const VISION_WORKER_ARG: &str = "--ocr-vision-worker";
+
+#[cfg(target_os = "macos")]
+pub fn run_vision_worker() {
+    macos_impl::run_worker();
+}
+
 #[cfg(target_os = "macos")]
 mod macos_impl;
 #[cfg(any(target_os = "windows", test))]
