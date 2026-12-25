@@ -1,9 +1,11 @@
 use core_types::{PhysicalRect, RgbaFrame};
 
 use crate::OcrCode;
+use crate::retry::{integral_image, local_mean_threshold, upscale_bicubic};
 
 const QR_MAX_EDGE: u32 = 2048;
 const QR_RETRY_BLUR_SIGMA: f32 = 0.8;
+const QR_LOCAL_NATIVE_PASSES: [(u32, i32); 3] = [(21, 8), (25, 10), (41, 16)];
 const QR_LOCAL_RETRY_MAX_EDGE: u32 = 1024;
 const QR_LOCAL_RETRY_SCALE: u32 = 2;
 const QR_LOCAL_RETRY_PASSES: [(u32, i32); 2] = [(21, 14), (25, 16)];
@@ -127,124 +129,36 @@ fn decode_qr_rxing(gray: &image::GrayImage) -> Vec<OcrCode> {
 }
 
 fn decode_qr_local(scan: &image::GrayImage) -> Vec<OcrCode> {
-    if scan.width().max(scan.height()) > QR_LOCAL_RETRY_MAX_EDGE {
+    let width = scan.width();
+    let height = scan.height();
+    if width == 0 || height == 0 {
+        return Vec::new();
+    }
+    let integral = integral_image(scan);
+    for (window, delta) in QR_LOCAL_NATIVE_PASSES {
+        let binary = local_mean_threshold(scan, &integral, window, delta);
+        let codes = decode_qr_rxing(&binary);
+        if !codes.is_empty() {
+            return codes;
+        }
+    }
+    if width.max(height) > QR_LOCAL_RETRY_MAX_EDGE {
         return Vec::new();
     }
     let upscaled = upscale_bicubic(scan, QR_LOCAL_RETRY_SCALE);
+    let integral = integral_image(&upscaled);
+    let inverse = 1.0 / QR_LOCAL_RETRY_SCALE as f32;
     for (window, delta) in QR_LOCAL_RETRY_PASSES {
-        let binary = local_mean_threshold(&upscaled, window, delta);
+        let binary = local_mean_threshold(&upscaled, &integral, window, delta);
         let mut codes = decode_qr_rxing(&binary);
         if !codes.is_empty() {
-            let inverse = 1.0 / QR_LOCAL_RETRY_SCALE as f32;
             for code in &mut codes {
-                code.rect = scale_rect(code.rect, inverse, inverse, scan.width(), scan.height());
+                code.rect = scale_rect(code.rect, inverse, inverse, width, height);
             }
             return codes;
         }
     }
     Vec::new()
-}
-
-fn upscale_bicubic(gray: &image::GrayImage, factor: u32) -> image::GrayImage {
-    let width = gray.width() as usize;
-    let height = gray.height() as usize;
-    if width == 0 || height == 0 || factor == 0 {
-        return gray.clone();
-    }
-    let target_width = width * factor as usize;
-    let target_height = height * factor as usize;
-    let step = 1.0 / factor as f32;
-    let source = gray.as_raw();
-    let mut horizontal = vec![0u8; target_width * height];
-    for y in 0..height {
-        let row = &source[y * width..(y + 1) * width];
-        for x in 0..target_width {
-            let position = (x as f32 + 0.5) * step - 0.5;
-            let base = position.floor() as i64;
-            let fraction = position - base as f32;
-            let sample = |index: i64| row[index.clamp(0, width as i64 - 1) as usize] as f32;
-            horizontal[y * target_width + x] = cubic_sample(
-                sample(base - 1),
-                sample(base),
-                sample(base + 1),
-                sample(base + 2),
-                fraction,
-            );
-        }
-    }
-    let mut upscaled = image::GrayImage::new(target_width as u32, target_height as u32);
-    let output = upscaled.as_mut();
-    for y in 0..target_height {
-        let position = (y as f32 + 0.5) * step - 0.5;
-        let base = position.floor() as i64;
-        let fraction = position - base as f32;
-        let row_offset = |index: i64| index.clamp(0, height as i64 - 1) as usize * target_width;
-        let (above, current, next, below) = (
-            row_offset(base - 1),
-            row_offset(base),
-            row_offset(base + 1),
-            row_offset(base + 2),
-        );
-        for x in 0..target_width {
-            output[y * target_width + x] = cubic_sample(
-                horizontal[above + x] as f32,
-                horizontal[current + x] as f32,
-                horizontal[next + x] as f32,
-                horizontal[below + x] as f32,
-                fraction,
-            );
-        }
-    }
-    upscaled
-}
-
-fn cubic_sample(p0: f32, p1: f32, p2: f32, p3: f32, t: f32) -> u8 {
-    let t2 = t * t;
-    let t3 = t2 * t;
-    let value = 0.5
-        * (2.0 * p1
-            + (p2 - p0) * t
-            + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
-            + (3.0 * p1 - p0 - 3.0 * p2 + p3) * t3);
-    value.round().clamp(0.0, 255.0) as u8
-}
-
-fn local_mean_threshold(gray: &image::GrayImage, window: u32, delta: i32) -> image::GrayImage {
-    let width = gray.width() as usize;
-    let height = gray.height() as usize;
-    if width == 0 || height == 0 {
-        return gray.clone();
-    }
-    let stride = width + 1;
-    let mut integral = vec![0u32; stride * (height + 1)];
-    let source = gray.as_raw();
-    for y in 0..height {
-        let mut row_sum = 0u32;
-        for x in 0..width {
-            row_sum += u32::from(source[y * width + x]);
-            integral[(y + 1) * stride + x + 1] = integral[y * stride + x + 1] + row_sum;
-        }
-    }
-    let half = (window / 2) as i32;
-    let mut binary = image::GrayImage::new(gray.width(), gray.height());
-    let output = binary.as_mut();
-    for y in 0..height {
-        let top = (y as i32 - half).max(0) as usize;
-        let bottom = ((y as i32 + half + 1).min(height as i32)) as usize;
-        for x in 0..width {
-            let left = (x as i32 - half).max(0) as usize;
-            let right = ((x as i32 + half + 1).min(width as i32)) as usize;
-            let sum = i64::from(integral[bottom * stride + right])
-                - i64::from(integral[top * stride + right])
-                - i64::from(integral[bottom * stride + left])
-                + i64::from(integral[top * stride + left]);
-            let count = (bottom - top) * (right - left);
-            let mean = sum / count as i64;
-            let dark = i64::from(source[y * width + x]) < mean - i64::from(delta);
-            output[y * width + x] = if dark { 0 } else { 255 };
-        }
-    }
-    binary
 }
 
 fn qr_points_rect(points: &[rxing::Point], width: u32, height: u32) -> Option<PhysicalRect> {
@@ -1440,5 +1354,61 @@ mod tests {
         assert!((i64::from(rect.origin.y) - i64::from(top)).abs() <= 5);
         assert!((rect.right() - i64::from(right)).abs() <= 5);
         assert!((rect.bottom() - i64::from(bottom)).abs() <= 5);
+    }
+
+    fn photo_scale_qr_gray(content: &str) -> (image::GrayImage, u32, u32, u32, u32) {
+        let matrix = render_matrix(content, rxing::BarcodeFormat::QR_CODE, 231, 231);
+        let margin = 45u32;
+        let width = 1089u32;
+        let height = matrix.height + margin * 2;
+        let left = (width - matrix.width) / 2;
+        let mut gray = image::GrayImage::from_pixel(width, height, image::Luma([190]));
+        for y in 0..matrix.height {
+            for x in 0..matrix.width {
+                let value = if matrix.bits[(y * matrix.width + x) as usize] {
+                    42
+                } else {
+                    128
+                };
+                gray.put_pixel(left + x, margin + y, image::Luma([value]));
+            }
+        }
+        let mut noisy = image::GrayImage::new(width, height);
+        for y in 0..height {
+            for x in 0..width {
+                let hash = (x.wrapping_mul(73_856_093) ^ y.wrapping_mul(19_349_663))
+                    .wrapping_mul(2_654_435_761);
+                let noise = (hash >> 24) as i32 % 7 - 3;
+                let value = (i32::from(gray.get_pixel(x, y)[0]) + noise).clamp(0, 220) as u8;
+                noisy.put_pixel(x, y, image::Luma([value]));
+            }
+        }
+        let (min_x, min_y, max_x, max_y) = black_bounds(&matrix);
+        (
+            image::imageops::blur(&noisy, 0.5),
+            left + min_x,
+            margin + min_y,
+            left + max_x + 1,
+            margin + max_y + 1,
+        )
+    }
+
+    #[test]
+    fn photo_scale_qr_decodes_after_local_threshold() {
+        let content = "https://waybill-galaxy.cainiao.com/user/index/868833080360220";
+        let (gray, left, top, right, bottom) = photo_scale_qr_gray(content);
+        assert!(gray.width().max(gray.height()) > QR_LOCAL_RETRY_MAX_EDGE);
+        assert!(decode_qr_rqrr(&gray, gray.width(), gray.height()).is_empty());
+        assert!(decode_qr_rxing(&gray).is_empty());
+        let softened = image::imageops::blur(&gray, QR_RETRY_BLUR_SIGMA);
+        assert!(decode_qr_rxing(&softened).is_empty());
+        let codes = decode_qr(&gray);
+        assert_eq!(codes.len(), 1, "codes: {codes:?}");
+        assert_eq!(codes[0].content, content);
+        let rect = codes[0].rect;
+        assert!((i64::from(rect.origin.x) - i64::from(left)).abs() <= 6);
+        assert!((i64::from(rect.origin.y) - i64::from(top)).abs() <= 6);
+        assert!((rect.right() - i64::from(right)).abs() <= 6);
+        assert!((rect.bottom() - i64::from(bottom)).abs() <= 6);
     }
 }

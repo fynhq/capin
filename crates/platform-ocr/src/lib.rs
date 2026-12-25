@@ -55,6 +55,7 @@ pub enum OcrError {
 }
 
 mod codes;
+mod retry;
 mod table;
 pub use table::{OcrTable, OcrTableCell};
 
