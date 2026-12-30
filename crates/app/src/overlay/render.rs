@@ -342,7 +342,7 @@ impl OverlayView {
             }
             if key == "f5" {
                 if !event.is_held {
-                    self.refresh_frame(cx);
+                    self.refresh_frame(window, cx);
                 }
                 return;
             }
@@ -390,7 +390,7 @@ impl OverlayView {
         } else if key.eq_ignore_ascii_case("c") {
             self.copy_color(cx);
         } else if key == "f5" && !event.is_held {
-            self.refresh_frame(cx);
+            self.refresh_frame(window, cx);
         }
         let _ = window;
     }

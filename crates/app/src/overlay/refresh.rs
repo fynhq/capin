@@ -14,11 +14,11 @@ use crate::settings_state;
 use super::{OverlayView, live_overlay_window_ids_excluding};
 
 impl OverlayView {
-    pub(super) fn refresh_frame_action(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        self.refresh_frame(cx);
+    pub(super) fn refresh_frame_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.refresh_frame(window, cx);
     }
 
-    pub(super) fn refresh_frame(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn refresh_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.refresh_in_flight
             || self.released
             || self.session.has_drag()
@@ -37,6 +37,7 @@ impl OverlayView {
         let monitor = self.session.monitor();
         let monitor_bounds = self.session.monitor_bounds();
         let with_cursor = settings_state::get().capture_cursor;
+        let window_handle = window.window_handle();
         cx.spawn(async move |this, cx| {
             let started = Instant::now();
             let captured = cx
@@ -50,9 +51,11 @@ impl OverlayView {
                 started.elapsed().as_millis(),
                 captured.is_err()
             );
-            let _ = this.update(cx, |this, cx| {
-                this.refresh_in_flight = false;
-                apply_refreshed_frame(this, monitor, monitor_bounds, captured, cx);
+            let _ = window_handle.update(cx, |_, window, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    this.refresh_in_flight = false;
+                    apply_refreshed_frame(this, window, monitor, monitor_bounds, captured, cx);
+                });
             });
         })
         .detach();
@@ -78,6 +81,7 @@ impl OverlayView {
 
 fn apply_refreshed_frame(
     view: &mut OverlayView,
+    window: &mut Window,
     monitor: MonitorId,
     monitor_bounds: PhysicalRect,
     captured: Result<RgbaFrame, String>,
@@ -108,9 +112,16 @@ fn apply_refreshed_frame(
     view.image_size = PhysicalSize::new(frame.width(), frame.height());
     let image = image_util::render_image(frame);
     let old_image = std::mem::replace(&mut view.image, image);
-    cx.drop_image(old_image, None);
-    if let Some(magnifier) = view.magnifier.take() {
-        cx.drop_image(magnifier.image, None);
+    if let Err(error) = window.drop_image(old_image) {
+        log_warn!("overlay", "failed to release previous frame image: {error}");
+    }
+    if let Some(magnifier) = view.magnifier.take()
+        && let Err(error) = window.drop_image(magnifier.image)
+    {
+        log_warn!(
+            "overlay",
+            "failed to release previous magnifier image: {error}"
+        );
     }
     view.element_probe.reset();
     view.screen_targeting = false;
