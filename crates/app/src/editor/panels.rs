@@ -1,8 +1,8 @@
 use super::*;
 
 impl EditorView {
-    pub(super) fn refresh_capture_action(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        self.refresh_capture(cx);
+    pub(super) fn refresh_capture_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.refresh_capture(window, cx);
     }
 
     pub(super) fn show_status(&mut self, message: String, cx: &mut Context<Self>) {

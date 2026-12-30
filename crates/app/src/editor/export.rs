@@ -59,7 +59,7 @@ fn refresh_status(size_changed: bool) -> &'static str {
 }
 
 impl EditorView {
-    pub(super) fn refresh_full_canvas(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn refresh_full_canvas(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(capture) = self.inline.and_then(|inline| inline.capture) else {
             return;
         };
@@ -82,12 +82,12 @@ impl EditorView {
         let size_changed = new_size != self.image_size;
         let image = image_util::render_image(frame);
         let old_image = std::mem::replace(&mut self.image, image);
-        self.blur_cache.drop_images(cx);
-        self.spotlight_cache.drop_images(cx);
+        self.blur_cache.drop_images_in_window(window);
+        self.spotlight_cache.drop_images_in_window(window);
         self.images_released = false;
-        cx.defer(move |cx| {
-            cx.drop_image(old_image, None);
-        });
+        if let Err(error) = window.drop_image(old_image) {
+            crate::logging::log_warn!("editor", "failed to release previous frame image: {error}");
+        }
         if size_changed {
             self.image_size = new_size;
             self.document = AnnotationDocument::new(new_size);
@@ -152,9 +152,9 @@ impl EditorView {
         );
     }
 
-    pub(super) fn refresh_capture(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn refresh_capture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.full_canvas.is_some() {
-            self.refresh_full_canvas(cx);
+            self.refresh_full_canvas(window, cx);
             return;
         }
         let Some(capture) = self.inline.and_then(|inline| inline.capture) else {
@@ -174,14 +174,19 @@ impl EditorView {
         if matches!(capture.target, CaptureTarget::Region(_))
             && let Ok(source) = platform_capture::platform_backend()
                 .capture(CaptureTarget::Monitor(capture.region.monitor))
+            && let Some(previous) = self.region_source.replace(image_util::render_image(source))
+            && let Err(error) = window.drop_image(previous)
         {
-            self.region_source = Some(image_util::render_image(source));
+            crate::logging::log_warn!(
+                "editor",
+                "failed to release previous region source image: {error}"
+            );
         }
         let image_size = PhysicalSize::new(frame.width(), frame.height());
         let size_changed = image_size != self.image_size;
         self.frame = Arc::new(frame);
         self.image_size = image_size;
-        self.refresh_frame_images(cx);
+        self.refresh_frame_images_in_window(window);
         if size_changed {
             self.document = AnnotationDocument::new(image_size);
             self.state.clear_history();

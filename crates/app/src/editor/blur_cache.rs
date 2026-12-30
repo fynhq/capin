@@ -142,6 +142,28 @@ impl BlurCache {
         });
     }
 
+    pub(super) fn drop_images_in_window(&mut self, window: &mut Window) {
+        let old_previews = std::mem::take(&mut self.previews);
+        let old_draft = self.draft.take();
+        self.key = None;
+        for (_, _, image) in old_previews {
+            if let Err(error) = window.drop_image(image) {
+                crate::logging::log_warn!(
+                    "editor",
+                    "failed to release previous blur preview image: {error}"
+                );
+            }
+        }
+        if let Some((_, _, _, image)) = old_draft
+            && let Err(error) = window.drop_image(image)
+        {
+            crate::logging::log_warn!(
+                "editor",
+                "failed to release previous blur draft image: {error}"
+            );
+        }
+    }
+
     pub(super) fn drop_images_now(&self, cx: &mut App) {
         for (_, _, image) in &self.previews {
             cx.drop_image(image.clone(), None);

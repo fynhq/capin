@@ -615,7 +615,7 @@ pub(super) fn handle_editor_key(
     }
     if key == "f5" {
         if !event.is_held {
-            view.refresh_capture(cx);
+            view.refresh_capture(window, cx);
         }
         return;
     }

@@ -497,15 +497,29 @@ impl EditorView {
         self.state.record_canvas_snapshot(snapshot);
     }
 
-    pub(super) fn refresh_frame_images(&mut self, cx: &mut Context<Self>) {
+    fn replace_frame_image(&mut self) -> Arc<RenderImage> {
         let image = image_util::render_image_ref(&self.frame);
-        let old_image = std::mem::replace(&mut self.image, image);
+        std::mem::replace(&mut self.image, image)
+    }
+
+    pub(super) fn refresh_frame_images(&mut self, cx: &mut Context<Self>) {
+        let old_image = self.replace_frame_image();
         self.blur_cache.drop_images(cx);
         self.spotlight_cache.drop_images(cx);
         self.images_released = false;
         cx.defer(move |cx| {
             cx.drop_image(old_image, None);
         });
+    }
+
+    pub(super) fn refresh_frame_images_in_window(&mut self, window: &mut Window) {
+        let old_image = self.replace_frame_image();
+        self.blur_cache.drop_images_in_window(window);
+        self.spotlight_cache.drop_images_in_window(window);
+        self.images_released = false;
+        if let Err(error) = window.drop_image(old_image) {
+            crate::logging::log_warn!("editor", "failed to release previous frame image: {error}");
+        }
     }
 
     pub(crate) fn release_images(&mut self, cx: &mut Context<Self>) {

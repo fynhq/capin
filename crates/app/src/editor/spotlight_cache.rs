@@ -59,6 +59,19 @@ impl SpotlightCache {
         self.clear(cx);
     }
 
+    pub(super) fn drop_images_in_window(&mut self, window: &mut Window) {
+        let old = self.image.take();
+        self.key = None;
+        if let Some(old) = old
+            && let Err(error) = window.drop_image(old)
+        {
+            crate::logging::log_warn!(
+                "editor",
+                "failed to release previous spotlight image: {error}"
+            );
+        }
+    }
+
     pub(super) fn drop_images_now(&mut self, cx: &mut App) {
         let old = self.image.take();
         self.key = None;
