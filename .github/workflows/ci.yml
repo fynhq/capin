@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main, dev]
+    # main only receives fast-forwarded commits already checked on dev at the same SHA
+    branches: [dev]
     tags: ["v*", "build-*"]
   pull_request:
   schedule:
