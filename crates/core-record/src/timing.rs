@@ -45,6 +45,17 @@ impl Default for FrameTimeline {
     }
 }
 
+pub const MAX_GAP_FILL_FRAMES: u64 = 30;
+
+pub const fn gap_fill_count(previous_index: u64, index: u64) -> u64 {
+    let gap = index.saturating_sub(previous_index.saturating_add(1));
+    if gap > MAX_GAP_FILL_FRAMES {
+        MAX_GAP_FILL_FRAMES
+    } else {
+        gap
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameDecision {
     Encode { index: u64 },
@@ -100,6 +111,19 @@ mod tests {
             timeline.submit(Duration::from_millis(100)),
             FrameDecision::Encode { index: 3 }
         );
+    }
+
+    #[test]
+    fn gap_fill_counts_skipped_indices_with_a_cap() {
+        assert_eq!(gap_fill_count(0, 1), 0);
+        assert_eq!(gap_fill_count(0, 2), 1);
+        assert_eq!(gap_fill_count(4, 9), 4);
+        assert_eq!(gap_fill_count(9, 9), 0);
+        assert_eq!(
+            gap_fill_count(0, MAX_GAP_FILL_FRAMES + 21),
+            MAX_GAP_FILL_FRAMES
+        );
+        assert_eq!(gap_fill_count(u64::MAX, u64::MAX), 0);
     }
 
     #[test]

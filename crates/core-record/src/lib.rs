@@ -13,5 +13,5 @@ pub use sidecar::{
     CursorSample, CursorTrack, MAX_CURSOR_SAMPLES, RecordingParams, SIDECAR_SCHEMA, SidecarError,
     SidecarStore, SidecarTarget,
 };
-pub use timing::{FrameDecision, FrameTimeline};
+pub use timing::{FrameDecision, FrameTimeline, MAX_GAP_FILL_FRAMES, gap_fill_count};
 pub use yuv::{bgra_to_nv12, nv12_len};

@@ -72,14 +72,15 @@ impl Flags {
     }
 
     pub(crate) fn restart_started(&self) {
+        let now = Instant::now();
         if let Ok(mut started) = self.started.lock() {
-            *started = Some(Instant::now());
+            *started = Some(now);
         }
         if let Ok(mut total) = self.paused_total.lock() {
             *total = Duration::ZERO;
         }
         if let Ok(mut since) = self.paused_since.lock() {
-            *since = None;
+            *since = self.paused.load(Ordering::Relaxed).then_some(now);
         }
     }
 
@@ -116,8 +117,8 @@ impl Flags {
             {
                 *total += started.elapsed();
             }
+            self.paused.store(paused, Ordering::Relaxed);
         }
-        self.paused.store(paused, Ordering::Relaxed);
     }
 
     pub(crate) fn fail(&self, message: impl Into<String>) {

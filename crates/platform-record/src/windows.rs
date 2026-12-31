@@ -8,10 +8,10 @@ use windows::Win32::Media::MediaFoundation::MFGetSystemTime;
 
 use core_record::{
     CURSOR_HIGHLIGHT_ALPHA, CURSOR_HIGHLIGHT_RADIUS, CursorHighlight, CursorSample, CursorTrack,
-    FRAME_RATE, FrameDecision, FrameTimeline, RecordConfig, VideoCodec,
+    FRAME_RATE, FrameDecision, FrameTimeline, RecordConfig, VideoCodec, gap_fill_count,
     paint_cursor_highlight_bgra,
 };
-use core_types::{CaptureTarget, PhysicalRect};
+use core_types::{CaptureTarget, PhysicalRect, PhysicalSize};
 use platform_capture::platform_backend;
 use windows_capture::capture::{CaptureControl, Context, GraphicsCaptureApiHandler};
 use windows_capture::frame::Frame;
@@ -37,6 +37,7 @@ enum Source {
 #[derive(Clone)]
 struct CaptureInfo {
     source: Source,
+    output_size: (u32, u32),
     output: PathBuf,
     final_output: PathBuf,
     include_cursor: bool,
@@ -190,8 +191,13 @@ pub(crate) fn start(
                 height: region.rect.size.height,
                 dpi: monitor_info.scale.get(),
             };
+            let output_size = (
+                aligned_span(region.rect.origin.x, region.rect.size.width),
+                aligned_span(region.rect.origin.y, region.rect.size.height),
+            );
             let info = CaptureInfo {
                 source: Source::Region(region.rect),
+                output_size,
                 output: temp,
                 final_output: output,
                 include_cursor: config.include_cursor,
@@ -215,8 +221,13 @@ pub(crate) fn start(
                 height: monitor_info.bounds.size.height,
                 dpi: monitor_info.scale.get(),
             };
+            let output_size = (
+                monitor_info.bounds.size.width & !1,
+                monitor_info.bounds.size.height & !1,
+            );
             let info = CaptureInfo {
                 source: Source::Monitor,
+                output_size,
                 output: temp,
                 final_output: output,
                 include_cursor: config.include_cursor,
@@ -237,8 +248,19 @@ pub(crate) fn start(
                     .find(|info| info.id == id)
                     .map_or(1.0, |info| info.scale.get()),
             };
+            let window_size = windows
+                .iter()
+                .find(|info| info.id == id)
+                .map(|info| info.bounds.size)
+                .or_else(|| {
+                    window_rect(id.raw() as isize)
+                        .map(|(_, _, width, height)| PhysicalSize::new(width, height))
+                })
+                .ok_or_else(|| "the recording target no longer exists".to_owned())?;
+            let output_size = (window_size.width & !1, window_size.height & !1);
             let info = CaptureInfo {
                 source: Source::Window,
+                output_size,
                 output: temp,
                 final_output: output,
                 include_cursor: config.include_cursor,
@@ -324,6 +346,13 @@ fn cursor_settings(include_cursor: bool) -> CursorCaptureSettings {
     }
 }
 
+fn aligned_span(origin: i32, length: u32) -> u32 {
+    let start = i64::from(origin).max(0);
+    let end = (i64::from(origin) + i64::from(length)).max(0);
+    let span = u64::try_from(end - start).unwrap_or(0);
+    (span.min(u64::from(u32::MAX)) as u32) & !1
+}
+
 fn create_encoder(
     width: u32,
     height: u32,
@@ -360,10 +389,11 @@ fn window_rect(hwnd: isize) -> Option<(i32, i32, u32, u32)> {
 
 struct Recorder {
     encoder: Option<encoder::Encoder>,
-    output_size: Option<(u32, u32)>,
+    output_size: (u32, u32),
     frame_front: Vec<u8>,
     frame_back: Vec<u8>,
     packed: Vec<u8>,
+    last_index: Option<u64>,
     last_pts: i64,
     frame_ticks: i64,
     timeline: FrameTimeline,
@@ -377,17 +407,39 @@ impl GraphicsCaptureApiHandler for Recorder {
     type Error = Box<dyn std::error::Error + Send + Sync>;
 
     fn new(ctx: Context<Self::Flags>) -> Result<Self, Self::Error> {
-        ctx.flags.shared.restart_started();
+        let (width, height) = ctx.flags.output_size;
+        if width == 0 || height == 0 {
+            let message = "the recording target is too small to record".to_owned();
+            ctx.flags.shared.fail(message.clone());
+            let _ = std::fs::remove_file(&ctx.flags.output);
+            return Err(std::io::Error::other(message).into());
+        }
+        let (encoder, codec, quality) = match create_encoder(width, height, &ctx.flags.output) {
+            Ok(created) => created,
+            Err(error) => {
+                ctx.flags.shared.fail(error.clone());
+                let _ = std::fs::remove_file(&ctx.flags.output);
+                return Err(std::io::Error::other(error).into());
+            }
+        };
+        if !quality {
+            ctx.flags
+                .shared
+                .warn("quality rate control is unavailable; recorded with a fixed bitrate");
+        }
+        crate::note_codec_fallback(&ctx.flags.shared, codec);
         let track_cursor = ctx.flags.cursor_track.is_some()
             && (ctx.flags.include_cursor || ctx.flags.cursor_highlight.is_some());
         let cursor_trace = (ctx.flags.cursor_highlight.is_some() || track_cursor)
             .then(|| CursorTrace::start(Arc::clone(&ctx.flags.shared)));
+        ctx.flags.shared.restart_started();
         Ok(Self {
-            encoder: None,
-            output_size: None,
+            encoder: Some(encoder),
+            output_size: (width, height),
             frame_front: Vec::new(),
             frame_back: Vec::new(),
             packed: Vec::new(),
+            last_index: None,
             last_pts: 0,
             frame_ticks: 10_000_000 / i64::from(FRAME_RATE),
             timeline: FrameTimeline::new(),
@@ -451,9 +503,7 @@ impl GraphicsCaptureApiHandler for Recorder {
 
         let width = x1 - x0;
         let height = y1 - y0;
-        if let Some(expected) = self.output_size
-            && expected != (width, height)
-        {
+        if self.output_size != (width, height) {
             self.flags
                 .shared
                 .fail("the recording target changed size; stop and start again");
@@ -530,33 +580,31 @@ impl GraphicsCaptureApiHandler for Recorder {
             }
         }
 
-        if self.encoder.is_none() {
-            let (encoder, codec, quality) = match create_encoder(width, height, &self.flags.output)
-            {
-                Ok(created) => created,
-                Err(error) => {
-                    self.flags.shared.fail(error.clone());
-                    return Err(std::io::Error::other(error).into());
-                }
-            };
-            if !quality {
-                self.flags
-                    .shared
-                    .warn("quality rate control is unavailable; recorded with a fixed bitrate");
-            }
-            crate::note_codec_fallback(&self.flags.shared, codec);
-            self.encoder = Some(encoder);
-            self.output_size = Some((width, height));
-        }
-
         let pts = (index as i64).saturating_mul(self.frame_ticks);
-        if let Some(encoder) = self.encoder.as_mut()
-            && let Err(error) = encoder.send(&self.frame_back, pts)
-        {
-            self.flags.shared.fail(error.to_string());
+        let Some(encoder) = self.encoder.as_mut() else {
+            return Ok(());
+        };
+        let mut send_result: Result<(), String> = Ok(());
+        if let Some(previous) = self.last_index {
+            let fill = gap_fill_count(previous, index);
+            for offset in 1..=fill {
+                let fill_pts = i64::try_from(previous.saturating_add(offset))
+                    .map_or(i64::MAX, |slot| slot.saturating_mul(self.frame_ticks));
+                send_result = encoder.send(&self.frame_front, fill_pts);
+                if send_result.is_err() {
+                    break;
+                }
+            }
+        }
+        if send_result.is_ok() {
+            send_result = encoder.send(&self.frame_back, pts);
+        }
+        if let Err(error) = send_result {
+            self.flags.shared.fail(error);
             capture_control.stop();
             return Ok(());
         }
+        self.last_index = Some(index);
         self.last_pts = pts;
         std::mem::swap(&mut self.frame_front, &mut self.frame_back);
         Ok(())
@@ -573,6 +621,7 @@ impl Drop for Recorder {
             .map(|slot| slot.is_some())
             .unwrap_or(false)
         {
+            self.encoder = None;
             let _ = std::fs::remove_file(&self.flags.output);
             return;
         }
@@ -585,15 +634,22 @@ impl Drop for Recorder {
             return;
         };
 
-        if !self.frame_front.is_empty() {
-            let buffer = std::mem::take(&mut self.frame_front);
-            let elapsed_ticks = (self.flags.shared.elapsed_active().as_nanos() / 100) as i64;
-            let final_pts = elapsed_ticks.max(self.last_pts.saturating_add(self.frame_ticks));
-            if let Err(error) = encoder.send(&buffer, final_pts) {
-                self.flags.shared.fail(error.to_string());
-                let _ = std::fs::remove_file(&self.flags.output);
-                return;
-            }
+        if self.frame_front.is_empty() {
+            drop(encoder);
+            self.flags
+                .shared
+                .fail("no frames were captured before the recording stopped");
+            let _ = std::fs::remove_file(&self.flags.output);
+            return;
+        }
+
+        let buffer = std::mem::take(&mut self.frame_front);
+        let elapsed_ticks = (self.flags.shared.elapsed_active().as_nanos() / 100) as i64;
+        let final_pts = elapsed_ticks.max(self.last_pts.saturating_add(self.frame_ticks));
+        if let Err(error) = encoder.send(&buffer, final_pts) {
+            self.flags.shared.fail(error.to_string());
+            let _ = std::fs::remove_file(&self.flags.output);
+            return;
         }
 
         if let Err(error) = encoder.finish() {
@@ -620,7 +676,17 @@ impl Drop for Recorder {
 
 #[cfg(test)]
 mod tests {
-    use super::in_frame;
+    use super::{aligned_span, in_frame};
+
+    #[test]
+    fn aligned_span_matches_the_region_crop() {
+        assert_eq!(aligned_span(0, 1535), 1534);
+        assert_eq!(aligned_span(378, 1535), 1534);
+        assert_eq!(aligned_span(12, 736), 736);
+        assert_eq!(aligned_span(-4, 10), 6);
+        assert_eq!(aligned_span(-8, 4), 0);
+        assert_eq!(aligned_span(10, 0), 0);
+    }
 
     #[test]
     fn cursor_samples_stay_inside_the_frame() {
