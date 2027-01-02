@@ -409,7 +409,8 @@ fn embed() {
     resource.set("ProductName", "Capin");
     resource.set("FileDescription", "Capin");
     resource.set("CompanyName", "Capin");
-    resource.set("LegalCopyright", "Copyright (c) 2026 Capin");
+    let year = jiff::ZonedDateTime::now().strftime("%Y");
+    resource.set("LegalCopyright", &format!("Copyright (c) {year} Capin"));
     resource.set("OriginalFilename", "capin.exe");
     resource.set("FileVersion", &version);
     resource.set("ProductVersion", &version);

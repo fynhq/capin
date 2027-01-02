@@ -40,6 +40,9 @@
   #define RepoRoot "."
 #endif
 
+; Follow the build year so the installer metadata does not need a yearly bump.
+#define AppCopyrightYear GetDateTimeString('yyyy', '-', ':')
+
 [Setup]
 AppId={{4F2A7C9D-6E31-4B58-9A0C-7D5E3B1F8A62}
 AppName=Capin
@@ -55,7 +58,7 @@ AppSupportURL=https://github.com/fynhq/capin
 AppUpdatesURL=https://github.com/fynhq/capin/releases
 AppComments=https://github.com/fynhq/capin
 AppContact=https://github.com/fynhq/capin
-AppCopyright=Copyright (c) 2026 Capin
+AppCopyright=Copyright (c) {#AppCopyrightYear} Capin
 DefaultDirName={localappdata}\Programs\Capin
 DefaultGroupName=Capin
 DisableProgramGroupPage=yes
